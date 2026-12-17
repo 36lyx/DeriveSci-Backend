@@ -537,6 +537,16 @@ class Prob(db.Model):
     def get_post_ident(self):
         return self.probno
 
+    def to_list_item(self):
+        return {
+            "probNo": self.probno,
+            "title": self.probtitle,
+            "tags": [tag.tagtitle for tag in self.tags],
+            "isOfficial": self.isofficial,
+            "reviewStatus": self.review_status,
+            "source": self.source.to_dict() if self.source else None,
+        }
+
     def to_dict(self):
         return {
             "probNo": self.probno,

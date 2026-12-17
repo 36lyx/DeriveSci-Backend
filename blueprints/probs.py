@@ -10,12 +10,49 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from models import User
 
-from flask import Blueprint
+from flask import Blueprint, request
+from sqlalchemy.orm import joinedload, subqueryload
 
-from models import get_prob
+from models import Prob, get_prob
 from utils import optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
+
+
+@probs_bp.get("/collections/")
+@optional_login
+def probs_collections(user: User | None):
+    probs = (
+        Prob.query.options(subqueryload(Prob.tags), joinedload(Prob.source))
+        .order_by(Prob.probno.asc())
+        .all()
+    )
+    return {
+        "data": {
+            "probs": [prob.to_list_item() for prob in probs if prob.viewable_for(user)]
+        }
+    }
+
+
+@probs_bp.post("/collections/search-content")
+@optional_login
+def probs_search_content(user: User | None):
+    data = request.get_json(silent=True) or {}
+    statement = (data.get("statement") or "").strip()
+    if not statement:
+        return {"data": {"probNos": []}}
+
+    probs = (
+        Prob.query.options(joinedload(Prob.source))
+        .filter(Prob.statement.like(f"%{statement}%"))
+        .order_by(Prob.probno.asc())
+        .all()
+    )
+    return {
+        "data": {
+            "probNos": [prob.probno for prob in probs if prob.viewable_for(user)]
+        }
+    }
 
 
 @probs_bp.get("/<probno>")

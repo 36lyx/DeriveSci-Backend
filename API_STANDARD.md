@@ -109,3 +109,37 @@
 - `INVALID_INPUT`：未提供密码；
 - `INVALID_CREDENTIALS`：密码不正确；
 - `UNREGISTER_FAILED`：注销失败。
+
+### 题集
+
+#### `GET /api/probs/collections/`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `data`
+  - `probs: list`：当前用户可查看的题目列表，每项包含 `probNo`、`title`、`tags: list`、`isOfficial: bool`、`reviewStatus: int`、`source`（用户基本信息或 `null`）。
+
+#### `POST /api/probs/collections/search-content`
+
+调用时可选携带登录态。
+
+请求体：
+
+- `statement`：题面内容关键字。
+
+返回值：
+
+- `data`
+  - `probNos: list`：内容匹配且当前用户可查看的题目编号列表。
+
+#### `GET /api/probs/<probno>`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：当前用户无权查看该题；
+- `data`：题目详情。
