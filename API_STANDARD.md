@@ -1,0 +1,105 @@
+# DeriveSci API 接口规范
+
+## 响应结构
+
+调用除了 `/api/auth/refresh` 外的 API，必须有 `Content-Type: application/json`。
+
+后端返回的内容有如下基本结构：
+
+```
+{ "msg": "...", "code": "..." }（失败）或 { "msg": "...", "data": { ... } }（成功）
+```
+
+本文所称 API 接口的“返回值”，皆代指 `code` 字段的内容或 `data` 字段，而省略 `msg` 字段。某些路由无需接受任何通过报文正文传递的字段，此时该路由不列“接受字段”一栏；某些路由的返回值中没有 `data` 字段，此时该路由的“返回值”一栏不列 `data` 字段。
+
+本文所称“携带登录态”，皆指携带有效 Access token。
+
+若无特殊说明，本文所有字段都是字符串或字典类型。
+
+## 数据库访问规范
+
+### 用户基本信息
+
+字段：
+
+- `uid: int`
+- `userName`
+- `isAdmin: bool`
+- `gender: int`
+- `introduction`
+- `avatar`（用户头像链接）
+
+## API 规范
+
+### “需要携带登录态”与“可选携带登录态”的路由规范
+
+若某路由“需要携带登录态”，则可能有如下返回值：
+
+- `LOGIN_REQUIRED`：未登录；
+- `INVALID_TOKEN`：携带的 Access token 非法；
+- `INVALID_CREDENTIALS`：携带的用户 ID 非正整数，或用户不存在；
+
+若某路由“可选携带登录态”，则携带登录态调用该路由时可能有上述的除了 `LOGIN_REQUIRED` 外的返回值。
+
+### 登录态管理
+
+#### `POST /api/auth/login`
+
+接受字段：
+
+- `userName`
+- `password`
+
+返回值：
+
+- `INVALID_INPUT`：用户名或密码为空；
+- `INVALID_CREDENTIALS`：用户名或密码错误；
+- `token, user`
+  - `token`：Access token；
+  - `user`：用户基本信息。
+
+若成功，响应会携带 Refresh cookie。
+
+#### `POST /api/auth/register`
+
+接受字段：
+
+- `userName`
+- `gender: int`
+- `password`
+- `avatar: FileStorage`
+
+返回值：
+
+- `INVALID_INPUT`：用户名或密码为空，或性别字段非法；
+- `REGISTRATION_FAILED`：用户名已被使用；
+- `data`
+  - `token`：Access token；
+  - `user`：用户基本信息。
+
+若成功，响应会携带 Refresh cookie。
+
+#### `POST /api/auth/refresh`
+
+调用时必须携带 Access token 和 Refresh cookie。
+
+返回值：
+
+- `REFRESH_TOKEN_NOT_FOUND`：未携带 Refresh cookie；
+- `REFRESH_TOKEN_INVALID`：Refresh cookie 非法；
+- `data`
+  - `token`：新 Access token。
+
+若成功，响应会携带新 Refresh cookie。
+
+#### `POST /api/auth/logout`
+
+调用时必须携带 Access token 和 Refresh cookie。
+
+#### `POST /api/auth/unregister`
+
+调用时必须携带登录态。
+
+返回值：
+
+- `UNREGISTER_FAILED`：注销失败。

@@ -5,6 +5,11 @@ Copyright (c) 2026 Zatursure  All rights reserved.
 用于用户登录态管理的若干路由。
 """
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from models import User
+
 import datetime
 import hashlib
 
@@ -122,7 +127,7 @@ def auth_logout():
 
 @auth_bp.post("/unregister")
 @login_required
-def auth_unregister(user):
+def auth_unregister(user: User):
     try:
         blacklist_access_token(get_jwt())
         revoke_refresh_token(request.cookies.get("refresh_token"))
@@ -136,12 +141,12 @@ def auth_unregister(user):
 
 @auth_bp.get("/me")
 @login_required
-def auth_me(user):
+def auth_me(user: User):
     return {"data": user.to_dict()}
 
 
 @auth_bp.get("/avatar/<int:uid>")
-def avatar(uid):
+def avatar(uid: int):
     user = find_user(uid)
     if not user or not user.avatar:
         return "", 404
