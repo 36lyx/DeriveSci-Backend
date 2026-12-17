@@ -128,6 +128,16 @@ def auth_logout():
 @auth_bp.post("/unregister")
 @login_required
 def auth_unregister(user: User):
+    data = request.json or {}
+    password = data.get("password")
+    if not password:
+        return {"code": "INVALID_INPUT", "msg": "Empty password."}, 400
+    if not user.verify_password(password):
+        return {
+            "code": "INVALID_CREDENTIALS",
+            "msg": "Incorrect password.",
+        }, 401
+
     try:
         blacklist_access_token(get_jwt())
         revoke_refresh_token(request.cookies.get("refresh_token"))

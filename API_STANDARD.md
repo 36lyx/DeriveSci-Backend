@@ -45,7 +45,7 @@
 
 #### `POST /api/auth/login`
 
-接受字段：
+请求体：
 
 - `userName`
 - `password`
@@ -62,7 +62,7 @@
 
 #### `POST /api/auth/register`
 
-接受字段：
+请求体：
 
 - `userName`
 - `gender: int`
@@ -100,6 +100,12 @@
 
 调用时必须携带登录态。
 
+请求体：
+
+- `password`：当前账户密码，用于二次确认。
+
 返回值：
 
+- `INVALID_INPUT`：未提供密码；
+- `INVALID_CREDENTIALS`：密码不正确；
 - `UNREGISTER_FAILED`：注销失败。
