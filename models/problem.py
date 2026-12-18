@@ -1,0 +1,451 @@
+"""DeriveSci-Backend/models/problem.py
+Copyright (c) 2026 Louis Liu  All rights reserved.
+
+题目、提交、题解与标签模型及相关操作。
+"""
+
+from __future__ import annotations
+
+import json
+
+from anschecker import check_answers, testpoints_passedlist
+
+from .base import db, list2csv, datetime2iso
+from .user import User
+
+__all__ = [
+    "prob_tag",
+    "Prob",
+    "Submission",
+    "ProbSolution",
+    "Tag",
+    "get_prob",
+    "add_prob",
+    "get_solution",
+    "add_solution",
+    "get_tag",
+    "add2tags",
+    "normalize_answer",
+]
+
+
+def normalize_answer(answer):
+    """校验并规范化题目标准答案。
+
+    允许空答案（None / ""）。非空时须为 JSON 列表，且每项为含 ``tps`` 的对象。
+    成功返回 ``(True, 存库用字符串或 None)``，失败返回 ``(False, 错误信息)``。
+    """
+    if answer is None or answer == "":
+        return True, None
+    if isinstance(answer, str):
+        try:
+            parsed = json.loads(answer)
+        except json.JSONDecodeError:
+            return False, "Invalid answer JSON."
+        stored = answer
+    elif isinstance(answer, list):
+        parsed = answer
+        stored = json.dumps(answer)
+    else:
+        return False, "Answer must be a JSON list."
+
+    if not isinstance(parsed, list):
+        return False, "Answer must be a JSON list."
+    for i, sub in enumerate(parsed):
+        if not isinstance(sub, dict):
+            return False, f"Answer item {i} must be an object."
+        if "tps" not in sub:
+            return False, f"Answer item {i} missing 'tps'."
+    return True, stored
+
+
+prob_tag = db.Table(
+    "probs_tags",
+    db.Column(
+        "probno",
+        db.String(16),
+        db.ForeignKey("probs.probno", ondelete="cascade", onupdate="cascade"),
+        primary_key=True,
+    ),
+    db.Column(
+        "tagtitle",
+        db.String(16),
+        db.ForeignKey("tags.tagtitle", ondelete="cascade", onupdate="cascade"),
+        primary_key=True,
+    ),
+)
+
+
+class Prob(db.Model):
+    __tablename__ = "probs"
+    probno = db.Column(db.String(16), primary_key=True)
+    probtitle = db.Column(db.String(64))
+    timestamp = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+    )
+    tags = db.relationship(
+        "Tag", secondary=prob_tag, back_populates="probs", collection_class=set
+    )
+    statement = db.Column(db.Text, nullable=False)
+    answer = db.Column(db.Text)
+    solutions = db.relationship("ProbSolution", backref="prob", cascade="all, delete")
+    sourceuid = db.Column(db.Integer, db.ForeignKey("users.uid", ondelete="set null"))
+    submissions = db.relationship("Submission", backref="prob", cascade="all, delete")
+    review_status = db.Column(db.Integer, default=-1, server_default="-1")
+    isofficial = db.Column(db.Boolean, default=False, server_default="0")
+    review_comment = db.Column(db.Text)
+    post_type = 0
+
+    def get_answer(self):
+        if not self.answer:
+            return []
+        try:
+            answer = json.loads(self.answer)
+        except json.JSONDecodeError:
+            return []
+        if not isinstance(answer, list):
+            return []
+        return answer
+
+    def check_answers(self, userans):
+        answers = self.get_answer()
+        if not answers:
+            return None, []
+        if isinstance(userans, str):
+            userans_list = [userans]
+        elif isinstance(userans, list):
+            userans_list = userans
+        else:
+            userans_list = [str(userans)]
+
+        answer_evals = []
+        testpoints_list = []
+        for i, sub in enumerate(answers):
+            if not isinstance(sub, dict) or "tps" not in sub:
+                ua = userans_list[i] if i < len(userans_list) else ""
+                answer_evals.append(ua)
+                testpoints_list.append([])
+                continue
+            ua = userans_list[i] if i < len(userans_list) else ""
+            tps_def = sub["tps"]
+            ua_eval, tps = check_answers(tps_def, ua)
+            answer_evals.append(ua_eval)
+            testpoints_list.append(tps)
+        return answer_evals, testpoints_list
+
+    def add_submission(self, user, answer):
+        answer_eval, testpoints = self.check_answers(answer)
+        passedlist = []
+        for sub in testpoints:
+            passedlist.extend(testpoints_passedlist(sub))
+        stored_answer = json.dumps(answer) if not isinstance(answer, str) else answer
+        submission = Submission(
+            user=user,
+            answer=stored_answer,
+            ispassed=all(passedlist) if passedlist else False,
+            score=100 * sum(passedlist) // len(passedlist) if passedlist else 0,
+        )
+        db.session.add(submission)
+        submission.prob = self
+        db.session.commit()
+        return answer_eval, testpoints, submission
+
+    def get_toplevel_comments(self):
+        from .comment import Comment
+
+        return (
+            Comment.query.filter(
+                Comment.post_type == 0,
+                Comment.post_ident == self.probno,
+                Comment.replyto_id.is_(None),
+            )
+            .order_by(Comment.timestamp.desc())
+            .all()
+        )
+
+    def edit(self, probtitle, tags, statement, answer):
+        ok, stored_answer = normalize_answer(answer)
+        if not ok:
+            return False, stored_answer
+        if probtitle:
+            self.probtitle = probtitle
+        if statement:
+            self.statement = statement
+        self.answer = stored_answer
+        tag_objs = set()
+        for tagtitle in tags or []:
+            tag = Tag.get(tagtitle, create=True)
+            if tag is not None:
+                tag_objs.add(tag)
+        self.tags = tag_objs
+        db.session.commit()
+        return True, self
+
+    def add_tags(self, tagtitles):
+        for tagtitle in set(tagtitles or []):
+            tag = Tag.get(tagtitle, create=True)
+            if tag is not None:
+                tag.probs.add(self)
+        db.session.commit()
+
+    def viewable_for(self, user: User | None):
+        return self.review_status == 1 or (
+            user is not None and (user == self.source or user.isadmin)
+        )
+
+    def editable_for(self, user: User | None):
+        return user is not None and (user == self.source or user.isadmin)
+
+    def get_post_ident(self):
+        return self.probno
+
+    def to_list_item(self):
+        return {
+            "probNo": self.probno,
+            "title": self.probtitle,
+            "tags": [tag.tagtitle for tag in self.tags],
+            "isOfficial": self.isofficial,
+            "reviewStatus": self.review_status,
+            "source": self.source.to_dict() if self.source else None,
+        }
+
+    def to_dict(self):
+        return {
+            "probNo": self.probno,
+            "title": self.probtitle,
+            "lastModifiedAt": datetime2iso(self.timestamp),
+            "tags": [tag.tagtitle for tag in self.tags],
+            "statement": self.statement,
+            "isOfficial": self.isofficial,
+            "reviewStatus": self.review_status,
+            "reviewComment": self.review_comment,
+        }
+
+    def __str__(self):
+        return f"问题 {self.probno}"
+
+    def __lt__(self, prob):
+        return self.probno < prob.probno
+
+    @classmethod
+    def get(cls, probno: str):
+        if probno is None or probno == "":
+            return None
+        return db.session.get(cls, str(probno))
+
+    @classmethod
+    def create(cls, **kwargs):
+        probno = kwargs.get("probno")
+        probtitle = kwargs.get("probtitle")
+        statement = kwargs.get("statement")
+        if not probno:
+            return False, "Empty problem number."
+        if not probtitle:
+            return False, "Empty title."
+        if not statement:
+            return False, "Empty statement of the problem."
+        if cls.get(probno) is not None:
+            return False, f"Problem {probno} already exists."
+
+        ok, stored_answer = normalize_answer(kwargs.get("answer"))
+        if not ok:
+            return False, stored_answer
+        kwargs = dict(kwargs)
+        kwargs["answer"] = stored_answer
+
+        tags = kwargs.pop("tags", None)
+        prob = cls(**kwargs)
+        db.session.add(prob)
+        if tags is not None:
+            tag_objs = set()
+            for tagtitle in tags:
+                tag = Tag.get(tagtitle, create=True)
+                if tag is not None:
+                    tag_objs.add(tag)
+            prob.tags = tag_objs
+        db.session.commit()
+        return True, prob
+
+
+class Submission(db.Model):
+    __tablename__ = "submissions"
+    submitid = db.Column(db.Integer, primary_key=True)
+    probno = db.Column(
+        db.String(16), db.ForeignKey("probs.probno", ondelete="cascade"), nullable=False
+    )
+    userid = db.Column(db.Integer, db.ForeignKey("users.uid", ondelete="cascade"))
+    answer = db.Column(db.Text, nullable=False)
+    ispassed = db.Column(db.Boolean)
+    score = db.Column(db.Integer)
+    timestamp = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+    )
+
+    def __lt__(self, sub):
+        return self.probno < sub.probno
+
+
+class ProbSolution(db.Model):
+    __tablename__ = "solutions"
+    probno = db.Column(
+        db.String(16),
+        db.ForeignKey("probs.probno", ondelete="cascade"),
+        primary_key=True,
+    )
+    solno = db.Column(db.Integer, primary_key=True)
+    userid = db.Column(db.Integer, db.ForeignKey("users.uid", ondelete="set null"))
+    title = db.Column(db.String(128), nullable=False)
+    content = db.Column(db.Text, nullable=False)
+    timestamp = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+    )
+    post_type = 1
+
+    def get_post_ident(self):
+        return list2csv([self.probno, self.solno])
+
+    def get_toplevel_comments(self):
+        from .comment import Comment
+
+        post_ident = self.get_post_ident()
+        return (
+            Comment.query.filter(
+                Comment.post_type == 1,
+                Comment.post_ident == post_ident,
+                Comment.replyto_id.is_(None),
+            )
+            .order_by(Comment.timestamp.desc())
+            .all()
+        )
+
+    def edit(self, title, content):
+        if title is not None and title == "":
+            return False, "Empty title."
+        if content is not None and content == "":
+            return False, "Empty content."
+        if title:
+            self.title = title
+        if content:
+            self.content = content
+        db.session.commit()
+        return True, self
+
+    def viewable_for(self, user):
+        return self.prob.viewable_for(user) or (
+            user is not None and user == self.user
+        )
+
+    def editable_for(self, user):
+        return user is not None and (user == self.user or user.isadmin)
+
+    def __str__(self):
+        return f"问题 {self.probno} 的题解：{self.title}"
+
+    def __lt__(self, solution):
+        return self.probno < solution.probno
+
+    @classmethod
+    def get(cls, probno, solno):
+        try:
+            return db.session.get(cls, (str(probno), int(solno)))
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def create(cls, user, probno, title, content):
+        if not title:
+            return False, "Empty title."
+        if not content:
+            return False, "Empty content."
+        prob = Prob.get(probno)
+        if not prob:
+            return False, "Problem not found."
+        existing = [s.solno for s in prob.solutions]
+        solno = max(existing) + 1 if existing else 0
+        solution = cls(
+            prob=prob,
+            solno=solno,
+            user=user,
+            title=title,
+            content=content,
+        )
+        db.session.add(solution)
+        db.session.commit()
+        return True, solution
+
+
+class Tag(db.Model):
+    __tablename__ = "tags"
+    tagtitle = db.Column(db.String(16), primary_key=True)
+    probs = db.relationship(
+        "Prob", secondary=prob_tag, back_populates="tags", collection_class=set
+    )
+
+    def rename(self, new_title):
+        if new_title is None or not str(new_title).strip():
+            return False, "Empty tag title."
+        new_title = str(new_title).strip()
+        if new_title == self.tagtitle:
+            return True, self
+        target_tag = Tag.get(new_title)
+        if target_tag is not None:
+            return self.merge_with(target_tag)
+        self.tagtitle = new_title
+        db.session.commit()
+        return True, self
+
+    def merge_with(self, target_tag):
+        if not isinstance(target_tag, Tag):
+            return False, "Target tag not found."
+        if target_tag is self or target_tag.tagtitle == self.tagtitle:
+            return True, self
+        for prob in list(self.probs):
+            prob.tags.remove(self)
+            prob.tags.add(target_tag)
+        db.session.delete(self)
+        db.session.commit()
+        return True, target_tag
+
+    @classmethod
+    def get(cls, tagtitle, create=False):
+        if tagtitle is None:
+            return None
+        title = str(tagtitle).strip()
+        if not title:
+            return None
+        tag = db.session.get(cls, title)
+        if create and tag is None:
+            tag = cls(tagtitle=title)
+            db.session.add(tag)
+            db.session.commit()
+        return tag
+
+
+def get_prob(probno: str):
+    return Prob.get(probno)
+
+
+def add_prob(**kwargs):
+    return Prob.create(**kwargs)
+
+
+def get_solution(probno, solno):
+    return ProbSolution.get(probno, solno)
+
+
+def add_solution(user, probno, title, content):
+    return ProbSolution.create(user, probno, title, content)
+
+
+def get_tag(tagtitle, create=False):
+    return Tag.get(tagtitle, create=create)
+
+
+def add2tags(tagtitles, prob):
+    prob.add_tags(tagtitles)
