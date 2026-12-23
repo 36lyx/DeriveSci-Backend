@@ -18,9 +18,6 @@ from .base import db, _utcnow
 __all__ = [
     "VALID_GENDERS",
     "User",
-    "find_user",
-    "register_user",
-    "unregister_user",
 ]
 
 # 与前端 GenderSelect.vue 一致：1–8 为可选性别；0 表示未设置（库字段默认值）。
@@ -228,7 +225,7 @@ class User(db.Model):
             return False, "Invalid user id."
         if target_uid == self.uid:
             return False, "Cannot chat with yourself."
-        if find_user(target_uid) is None:
+        if User.get_by(target_uid) is None:
             return False, "User not found."
 
         message = Comment(
@@ -354,16 +351,3 @@ class User(db.Model):
         db.session.add(user)
         db.session.commit()
         return True, user
-
-
-def find_user(val, key="uid"):
-    return User.get_by(val, key)
-
-
-def register_user(name, gender, password, avatarfile):
-    return User.register(name, gender, password, avatarfile)
-
-
-def unregister_user(user):
-    if user is not None:
-        user.unregister()

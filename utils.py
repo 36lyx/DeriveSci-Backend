@@ -18,7 +18,7 @@ from flask_jwt_extended import (
     decode_token,
 )
 
-from models import find_user
+from models import User
 from extensions import jwt, redis_client
 
 __all__ = [
@@ -39,7 +39,7 @@ BLACKLIST_KEY = "jwt:blacklist:{}"
 def get_current_user():
     """获取当前用户。"""
     uid = get_jwt_identity()
-    return None if uid is None else find_user(uid)
+    return None if uid is None else User.get_by(uid)
 
 
 def optional_login(f):
@@ -64,7 +64,7 @@ def optional_login(f):
         except ValueError:
             return {"code": "INVALID_CREDENTIALS", "msg": "Invalid user ID."}, 401
 
-        user = find_user(int(uid))
+        user = User.get_by(int(uid))
         if not user:
             return {"code": "INVALID_CREDENTIALS", "msg": "User not found."}, 404
 
@@ -94,7 +94,7 @@ def login_required(f):
         except ValueError:
             return {"code": "INVALID_CREDENTIALS", "msg": "Invalid user ID."}, 401
 
-        user = find_user(int(uid))
+        user = User.get_by(int(uid))
         if not user:
             return {"code": "INVALID_CREDENTIALS", "msg": "User not found."}, 404
 
@@ -147,7 +147,7 @@ def rotate_refresh_token(old_refresh_token):
     先注销 Refresh Token，再重新创建 Access Token 和 Refresh Token。"""
     payload = decode_token(old_refresh_token)
     uid = payload["sub"]
-    user = find_user(int(uid))
+    user = User.get_by(int(uid))
     revoke_refresh_token(old_refresh_token)
     return create_tokens(user)
 

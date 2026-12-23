@@ -21,7 +21,7 @@ from flask_jwt_extended import (
     unset_jwt_cookies,
 )
 
-from models import db, find_user, register_user, unregister_user
+from models import db, User
 from utils import (
     create_tokens,
     blacklist_access_token,
@@ -43,7 +43,7 @@ def auth_login():
     if not username or not password:
         return {"code": "INVALID_INPUT", "msg": "Empty user name or password."}, 400
 
-    user = find_user(username, "name")
+    user = User.get_by(username, "name")
     if not user or not user.verify_password(password):
         return {
             "code": "INVALID_CREDENTIALS",
@@ -80,7 +80,7 @@ def auth_register():
     except (ValueError, TypeError):
         return {"code": "INVALID_INPUT", "msg": "Invalid gender."}, 400
 
-    status, user = register_user(username, gender, password, avatar)
+    status, user = User.register(username, gender, password, avatar)
     if not status:
         return {"code": "REGISTRATION_FAILED", "msg": str(user)}, 400
 
@@ -141,7 +141,7 @@ def auth_unregister(user: User):
     try:
         blacklist_access_token(get_jwt())
         revoke_refresh_token(request.cookies.get("refresh_token"))
-        unregister_user(user)
+        user.unregister()
         response = jsonify({"msg": "Unregister successfully."})
         unset_jwt_cookies(response)
         return response
@@ -157,7 +157,7 @@ def auth_me(user: User):
 
 @auth_bp.get("/avatar/<int:uid>")
 def avatar(uid: int):
-    user = find_user(uid)
+    user = User.get_by(uid)
     if not user or not user.avatar:
         return "", 404
     if not user.avlastmodified:

@@ -19,12 +19,6 @@ __all__ = [
     "Submission",
     "ProbSolution",
     "Tag",
-    "get_prob",
-    "add_prob",
-    "get_solution",
-    "add_solution",
-    "get_tag",
-    "add2tags",
     "normalize_answer",
 ]
 
@@ -425,27 +419,3 @@ class Tag(db.Model):
             db.session.add(tag)
             db.session.commit()
         return tag
-
-
-def get_prob(probno: str):
-    return Prob.get(probno)
-
-
-def add_prob(**kwargs):
-    return Prob.create(**kwargs)
-
-
-def get_solution(probno, solno):
-    return ProbSolution.get(probno, solno)
-
-
-def add_solution(user, probno, title, content):
-    return ProbSolution.create(user, probno, title, content)
-
-
-def get_tag(tagtitle, create=False):
-    return Tag.get(tagtitle, create=create)
-
-
-def add2tags(tagtitles, prob):
-    prob.add_tags(tagtitles)

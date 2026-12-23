@@ -10,8 +10,6 @@ from .base import db
 
 __all__ = [
     "Article",
-    "get_article",
-    "add_article",
 ]
 
 
@@ -86,11 +84,3 @@ class Article(db.Model):
         db.session.add(article)
         db.session.commit()
         return True, article
-
-
-def get_article(article_id):
-    return Article.get(article_id)
-
-
-def add_article(user, title, content):
-    return Article.create(user, title, content)

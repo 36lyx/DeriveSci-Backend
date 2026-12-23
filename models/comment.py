@@ -15,7 +15,6 @@ __all__ = [
     "get_chatlastvisit",
     "update_chatlastvisit",
     "Comment",
-    "get_comment",
     "clear_comments",
     "get_post",
 ]
@@ -129,8 +128,8 @@ class Comment(db.Model):
 
 
 def get_post(post_type, post_ident):
-    from .problem import get_prob, get_solution
-    from .article import get_article
+    from .problem import Prob, ProbSolution
+    from .article import Article
 
     try:
         post_type = int(post_type)
@@ -138,20 +137,16 @@ def get_post(post_type, post_ident):
         return None
 
     if post_type == 0:
-        return get_prob(post_ident)
+        return Prob.get(post_ident)
     if post_type == 1:
         try:
             probno, solno = csv2list(post_ident)
-            return get_solution(probno, int(solno))
+            return ProbSolution.get(probno, int(solno))
         except Exception:
             return None
     if post_type == 3:
-        return get_article(post_ident)
+        return Article.get(post_ident)
     return None
-
-
-def get_comment(commentid):
-    return Comment.get(commentid)
 
 
 def clear_comments(post):

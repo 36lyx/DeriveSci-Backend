@@ -14,9 +14,6 @@ from .base import db
 
 __all__ = [
     "Image",
-    "add_images",
-    "get_images_for_post",
-    "get_image",
 ]
 
 
@@ -73,15 +70,3 @@ class Image(db.Model):
                 db.session.add(img)
         db.session.commit()
         return None
-
-
-def add_images(user, post_type, post_ident, imgfiles):
-    return Image.add_many(user, post_type, post_ident, imgfiles)
-
-
-def get_images_for_post(post_type, post_ident):
-    return Image.for_post(post_type, post_ident)
-
-
-def get_image(post_type, post_ident, name):
-    return Image.get(post_type, post_ident, name)

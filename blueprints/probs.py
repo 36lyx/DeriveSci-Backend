@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
-from models import Prob, get_prob
+from models import Prob
 from utils import optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
@@ -58,7 +58,7 @@ def probs_search_content(user: User | None):
 @probs_bp.get("/<probno>")
 @optional_login
 def probs_get(user: User | None, probno: str):
-    prob = get_prob(probno)
+    prob = Prob.get(probno)
     if prob is None:
         return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
     if not prob.viewable_for(user):
