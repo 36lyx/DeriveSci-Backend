@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime
 
-from .base import db, csv2list, _utcnow
+from .base import db, csv2list, _utcnow, datetime2iso
 
 __all__ = [
     "user_chat",
@@ -115,6 +115,29 @@ class Comment(db.Model):
 
     def editable_for(self, user):
         return user is not None and (user == self.user or user.isadmin)
+
+    def to_dict(self, viewer=None, include_replies=False):
+        reply_to_user = None
+        if self.replyto is not None and self.replyto.user is not None:
+            reply_to_user = self.replyto.user.to_dict()
+        data = {
+            "cmtId": self.cmtid,
+            "content": self.content or "",
+            "createdAt": datetime2iso(self.timestamp),
+            "postType": self.post_type,
+            "postIdent": self.post_ident,
+            "replyToId": self.replyto_id,
+            "user": self.user.to_dict() if self.user else None,
+            "replyToUser": reply_to_user,
+            "canDelete": self.editable_for(viewer),
+        }
+        if include_replies:
+            # Flattened reply tree in chronological order, matching old get_all_replies().
+            data["replies"] = [
+                reply.to_dict(viewer=viewer, include_replies=False)
+                for reply in self.get_all_replies()
+            ]
+        return data
 
     def __lt__(self, comment):
         return self.timestamp < comment.timestamp

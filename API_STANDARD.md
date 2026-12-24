@@ -164,3 +164,33 @@
 返回值：
 
 - `PAGE_NOT_FOUND`：图片不存在。
+
+### 讨论区
+
+#### `GET /api/comments/?postType=&postIdent=`
+
+调用时可选携带登录态。对应内容需对当前用户可见。
+
+返回值：
+
+- `PAGE_NOT_FOUND` / `NO_ACCESS`；
+- `data.comments: list`：顶层评论，每项含 `cmtId`、`content`、`createdAt`、`postType`、`postIdent`、`replyToId`、`user`、`replyToUser`、`canDelete`、`replies`（扁平化子评论列表）。
+
+#### `POST /api/comments/`
+
+调用时必须携带登录态。
+
+请求体：`postType`、`postIdent`、`content`，可选 `replyToId`。
+
+返回值：
+
+- `INVALID_INPUT` / `PAGE_NOT_FOUND` / `NO_ACCESS`；
+- `data.comment`、`data.isReply`。
+
+#### `DELETE /api/comments/<cmtId>`
+
+调用时必须携带登录态。仅作者或管理员可删。
+
+返回值：
+
+- `PAGE_NOT_FOUND` / `NO_ACCESS`。

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from flask import Flask
 
 from .auth import auth_bp
+from .comments import comments_bp
 from .images import images_bp
 from .probs import probs_bp
 
@@ -19,3 +20,4 @@ def register_all(app: Flask):
     app.register_blueprint(auth_bp)
     app.register_blueprint(probs_bp)
     app.register_blueprint(images_bp)
+    app.register_blueprint(comments_bp)
