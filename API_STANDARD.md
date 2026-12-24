@@ -257,6 +257,58 @@
 - `data`
   - `isOfficial: bool`：更新后的官方标记。
 
+#### `POST /api/probs/collections/<probno>/submit`
+
+调用时必须携带登录态。题目须对当前用户可见。提交后写入 submissions 表并返回判题结果。
+
+请求体：
+
+- `answer`：用户答案。
+  - 单空：字符串；
+  - 多空：字符串列表，与题目 `answerFields` 顺序对齐（缺省空串按空答案处理）。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：无权查看该题；
+- `INVALID_INPUT`：未提供 `answer`，或 `answer` 类型非法；
+- `NO_ANSWER`：题目未配置标准答案；
+- `data`
+  - `probNo`：题目编号；
+  - `submitId: int`：本次提交 ID；
+  - `parsedAnswers: list`：与小题对齐；每项为用户该空解析结果的 LaTeX 字符串，解析失败为 `null`；
+  - `testpoints: list`：与小题对齐；每项为该空各测试点状态名字符串列表，取值见下；
+  - `isPassed: bool`：是否全部测试点正确；
+  - `score: int`：得分，按测试点正确比例×100 取整（无测试点时为 `0`）。
+
+测试点状态名（`testpoints` 元素）：
+
+- `CORRECT`：正确；
+- `INCORRECT`：不正确；
+- `PARSEERR`：用户答案无法解析；
+- `ANSERR`：标准答案非法或无法解析；
+- `EVALERR`：判题过程异常；
+- `TIMEOUT`：判题超时。
+
+题目标准答案 JSON（存库，创建/编辑题目时的 `answer` 字段）形如：
+
+```
+[
+  {
+    "label": "小题标签",
+    "tps": [[{}, "x^2/2+C"], [{"n": 1}, "2"]],
+    "mode": "exact",
+    "imag_variables": ["z"]
+  }
+]
+```
+
+- `label`（可选）：对应详情 `answerFields[].label`；
+- `tps`：测试点列表；每项为 `[context, gold]`（`context` 为变量代入表，`gold` 为标准答案字符串），或仅 `gold` 字符串；
+- `mode`（可选）：`exact`（默认）或 `antiderivative`（不定积分，允许差常数）；
+- `imag_variables`（可选）：非实数变量名列表；默认全部变量为实数；
+- `variables`（可选）：`antiderivative` 模式下的积分变量名列表。
+
 #### `GET /api/probs/collections/<probno>/solutions/<solno>`
 
 调用时可选携带登录态。

@@ -14,7 +14,7 @@
 
 近日，为了项目持续发展，作者计划从 Flask+Jinja2 模式转为后端 Flask、前端 Vue+NaiveUI 实现前后端分离的模式，目前正在持续开发。
 
-本 repo 为 DeriveSci 项目正在进行重写的后端部分，其中 `models/` 数据库部分、`fpevaluator.py`、`anschecker.py` 求值引擎相对稳定，路由处理部分大幅度变化，尤其是处理用户登录态的部分。
+本 repo 为 DeriveSci 项目正在进行重写的后端部分，其中 `models/` 数据库部分相对稳定；`ansverify.py`（数学答案等价判定）与 `anschecker.py`（判题编排）正在按 Math-Verify 方案重写。路由处理部分大幅度变化，尤其是处理用户登录态的部分。
 
 **请不要再向已废弃的旧 [DeriveSci 项目](https://github.com/Louis-Liu-one/DeriveSci) 提交 Pull Requests。**
 

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
+from anschecker import serialize_check_result
 from models import Image, Prob, ProbSolution, clear_comments, db
 from utils import login_required, optional_login
 
@@ -191,6 +192,51 @@ def probs_set_official(user: User, probno: str):
         prob.isofficial = not bool(prob.isofficial)
     db.session.commit()
     return {"data": {"isOfficial": bool(prob.isofficial)}}
+
+
+@probs_bp.post("/collections/<probno>/submit")
+@login_required
+def probs_submit(user: User, probno: str):
+    """提交题目答案：判题、落库，返回解析结果与测试点状态。"""
+    prob = Prob.get(probno)
+    if prob is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
+    if not prob.viewable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to the problem."}, 403
+
+    data = request.get_json(silent=True) or {}
+    if "answer" not in data:
+        return {"code": "INVALID_INPUT", "msg": "Missing answer."}, 400
+
+    answer = data.get("answer")
+    if answer is None:
+        return {"code": "INVALID_INPUT", "msg": "Empty answer."}, 400
+    if isinstance(answer, list):
+        if not all(isinstance(item, (str, int, float)) or item is None for item in answer):
+            return {
+                "code": "INVALID_INPUT",
+                "msg": "answer list items must be strings.",
+            }, 400
+        answer = ["" if item is None else str(item) for item in answer]
+    elif isinstance(answer, (str, int, float)):
+        answer = str(answer)
+    else:
+        return {
+            "code": "INVALID_INPUT",
+            "msg": "answer must be a string or a list of strings.",
+        }, 400
+
+    if not prob.get_answer():
+        return {
+            "code": "NO_ANSWER",
+            "msg": "Problem has no standard answer configured.",
+        }, 400
+
+    answer_eval, testpoints, submission = prob.add_submission(user, answer)
+    payload = serialize_check_result(answer_eval, testpoints)
+    payload["submitId"] = submission.submitid
+    payload["probNo"] = prob.probno
+    return {"data": payload}
 
 
 @probs_bp.get("/collections/<probno>/solutions/<int:solno>")

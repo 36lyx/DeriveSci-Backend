@@ -27,6 +27,8 @@ def normalize_answer(answer):
     """校验并规范化题目标准答案。
 
     允许空答案（None / ""）。非空时须为 JSON 列表，且每项为含 ``tps`` 的对象。
+    可选字段：``label``、``mode``（exact | antiderivative）、``imag_variables``
+    （非实数变量名；默认全部为实数）。
     成功返回 ``(True, 存库用字符串或 None)``，失败返回 ``(False, 错误信息)``。
     """
     if answer is None or answer == "":
@@ -50,6 +52,43 @@ def normalize_answer(answer):
             return False, f"Answer item {i} must be an object."
         if "tps" not in sub:
             return False, f"Answer item {i} missing 'tps'."
+        tps = sub["tps"]
+        if not isinstance(tps, list):
+            return False, f"Answer item {i} 'tps' must be a list."
+        for j, tp in enumerate(tps):
+            if isinstance(tp, str):
+                continue
+            if not isinstance(tp, list) or len(tp) < 2:
+                return (
+                    False,
+                    f"Answer item {i} testpoint {j} must be "
+                    f'[context, gold] or a gold string.',
+                )
+            if tp[0] is not None and not isinstance(tp[0], dict):
+                return (
+                    False,
+                    f"Answer item {i} testpoint {j} context must be an object.",
+                )
+        mode = sub.get("mode")
+        if mode is not None and mode != "":
+            if str(mode).strip().lower() not in ("exact", "antiderivative"):
+                return (
+                    False,
+                    f"Answer item {i} mode must be 'exact' or 'antiderivative'.",
+                )
+        imag_vars = sub.get("imag_variables")
+        if imag_vars is not None:
+            if isinstance(imag_vars, str):
+                pass
+            elif isinstance(imag_vars, list) and all(
+                isinstance(v, str) for v in imag_vars
+            ):
+                pass
+            else:
+                return (
+                    False,
+                    f"Answer item {i} imag_variables must be a string list.",
+                )
     return True, stored
 
 
@@ -116,27 +155,7 @@ class Prob(db.Model):
         answers = self.get_answer()
         if not answers:
             return None, []
-        if isinstance(userans, str):
-            userans_list = [userans]
-        elif isinstance(userans, list):
-            userans_list = userans
-        else:
-            userans_list = [str(userans)]
-
-        answer_evals = []
-        testpoints_list = []
-        for i, sub in enumerate(answers):
-            if not isinstance(sub, dict) or "tps" not in sub:
-                ua = userans_list[i] if i < len(userans_list) else ""
-                answer_evals.append(ua)
-                testpoints_list.append([])
-                continue
-            ua = userans_list[i] if i < len(userans_list) else ""
-            tps_def = sub["tps"]
-            ua_eval, tps = check_answers(tps_def, ua)
-            answer_evals.append(ua_eval)
-            testpoints_list.append(tps)
-        return answer_evals, testpoints_list
+        return check_answers(answers, userans)
 
     def add_submission(self, user, answer):
         answer_eval, testpoints = self.check_answers(answer)
