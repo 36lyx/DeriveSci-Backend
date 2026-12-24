@@ -228,6 +228,35 @@
 - `EDIT_FAILED`：标题/题面为空或答案非法；
 - `data`：题目详情。
 
+#### `DELETE /api/probs/collections/<probno>`
+
+调用时必须携带登录态。仅作者或管理员可删除。
+
+请求体：
+
+- `probNo`：须与路径中的题目编号一致，用于二次确认。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：无权删除；
+- `INVALID_INPUT`：未提供编号或编号不一致。
+
+#### `POST /api/probs/collections/<probno>/set-official`
+
+调用时必须携带登录态。仅管理员可用。
+
+请求体：
+
+- `isOfficial: bool`（可选；省略时在当前状态上切换）。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：非管理员；
+- `data`
+  - `isOfficial: bool`：更新后的官方标记。
+
 #### `GET /api/probs/collections/<probno>/solutions/<solno>`
 
 调用时可选携带登录态。
@@ -240,18 +269,18 @@
 
 ### 图片
 
-#### `GET /images/<post_type>/<post_ident>/`
+#### `GET /api/images/<post_type>/<post_ident>/`
 
-调用时可选携带登录态。对应内容需对当前用户可见。
+调用时必须携带登录态。仅帖子作者或管理员可访问（图片管理列表）。
 
 返回值：
 
 - `PAGE_NOT_FOUND`：内容不存在；
-- `NO_ACCESS`：无权查看；
+- `NO_ACCESS`：无权管理；
 - `data`
-  - `images: list`：每项含 `name`、`size`、`mimeType`、`url`。
+  - `images: list`：每项含 `name`、`size`、`mimeType`、`url`、`uploader`（用户基本信息或 `null`）。
 
-#### `POST /images/<post_type>/<post_ident>/`
+#### `POST /api/images/<post_type>/<post_ident>/`
 
 调用时必须携带登录态。请求为 `multipart/form-data`，字段 `images` 为图片文件（可多个）。
 
@@ -263,15 +292,33 @@
 - `NO_ACCESS`：无权上传；
 - `UPLOAD_FAILED`：未提供文件、文件名为空、或文件名冲突；
 - `data`
-  - `images: list`：新上传项，每项含 `name`、`size`、`mimeType`、`url`。
+  - `images: list`：新上传项，每项含 `name`、`size`、`mimeType`、`url`、`uploader`。
 
-#### `GET /images/<post_type>/<post_ident>/<imagename>`
+#### `GET /api/images/<post_type>/<post_ident>/<imagename>`
 
-直接返回图片二进制内容（与旧站路径一致）。支持 `ETag` / `If-None-Match` 缓存。
+直接返回图片二进制内容。可选登录态；若对应帖子存在，需对当前用户可见。支持 `ETag` / `If-None-Match` 缓存。
 
 返回值：
 
-- `PAGE_NOT_FOUND`：图片不存在。
+- `PAGE_NOT_FOUND`：图片不存在；
+- `NO_ACCESS`：无权查看对应帖子。
+
+#### `PUT /api/images/<post_type>/<post_ident>/<imagename>`
+
+调用时必须携带登录态。仅帖子作者或管理员。`multipart/form-data`，字段 `image`（或 `imgfile`）。保持原文件名，仅替换内容。
+
+返回值：
+
+- `PAGE_NOT_FOUND` / `NO_ACCESS` / `INVALID_INPUT`；
+- `data.image`：更新后的图片项。
+
+#### `DELETE /api/images/<post_type>/<post_ident>/<imagename>`
+
+调用时必须携带登录态。仅帖子作者或管理员。
+
+返回值：
+
+- `PAGE_NOT_FOUND` / `NO_ACCESS`。
 
 ### 讨论区
 

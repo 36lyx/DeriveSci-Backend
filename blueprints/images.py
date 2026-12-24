@@ -2,26 +2,30 @@
 Copyright (c) 2026 Louis Liu  All rights reserved.
 Copyright (c) 2026 Zatursure  All rights reserved.
 
-帖子图片访问路由（路径与旧站一致）：
-GET /images/<post_type>/<post_ident>/
-POST /images/<post_type>/<post_ident>/
-GET /images/<post_type>/<post_ident>/<imagename>
+帖子图片路由：
+GET    /api/images/<post_type>/<post_ident>/
+POST   /api/images/<post_type>/<post_ident>/
+GET    /api/images/<post_type>/<post_ident>/<imagename>
+PUT    /api/images/<post_type>/<post_ident>/<imagename>
+DELETE /api/images/<post_type>/<post_ident>/<imagename>
 """
 
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from models import User
 
 from flask import Blueprint, make_response, request
+from sqlalchemy.orm import joinedload
 
-from models import Image, Prob, get_post
+from models import Image, Prob, db, get_post
 from utils import login_required, optional_login
 
-images_bp = Blueprint("images", __name__, url_prefix="/images")
+images_bp = Blueprint("images", __name__, url_prefix="/api/images")
 
 
 def _can_upload_images(user: User, post_type: int, post_ident: str) -> bool:
@@ -34,25 +38,38 @@ def _can_upload_images(user: User, post_type: int, post_ident: str) -> bool:
     return False
 
 
+def _can_manage_post(user: User | None, post_type: int, post_ident: str):
+    post = get_post(post_type, post_ident)
+    if post is None:
+        return None, ({"code": "PAGE_NOT_FOUND", "msg": "Post not found."}, 404)
+    if user is None or not post.editable_for(user):
+        return None, ({"code": "NO_ACCESS", "msg": "No access to manage images."}, 403)
+    return post, None
+
+
 def _image_item(image: Image):
     return {
         "name": image.name,
-        "size": image.size,
+        "size": image.size or 0,
         "mimeType": image.mimetype,
-        "url": f"/images/{image.post_type}/{image.post_ident}/{image.name}",
+        "url": f"/api/images/{image.post_type}/{image.post_ident}/{image.name}",
+        "uploader": image.uploader.to_dict() if image.uploader else None,
     }
 
 
 @images_bp.get("/<int:post_type>/<post_ident>/")
-@optional_login
-def images_list(user: User | None, post_type: int, post_ident: str):
-    post = get_post(post_type, post_ident)
-    if post is None:
-        return {"code": "PAGE_NOT_FOUND", "msg": "Post not found."}, 404
-    if not post.viewable_for(user):
-        return {"code": "NO_ACCESS", "msg": "No access to the post."}, 403
+@login_required
+def images_list(user: User, post_type: int, post_ident: str):
+    _, error = _can_manage_post(user, post_type, post_ident)
+    if error:
+        return error
 
-    images = Image.for_post(post_type, post_ident)
+    images = (
+        Image.query.options(joinedload(Image.uploader))
+        .filter_by(post_type=int(post_type), post_ident=str(post_ident))
+        .order_by(Image.name.asc())
+        .all()
+    )
     return {"data": {"images": [_image_item(image) for image in images]}}
 
 
@@ -73,7 +90,12 @@ def images_upload(user: User, post_type: int, post_ident: str):
 
 
 @images_bp.get("/<int:post_type>/<post_ident>/<path:imagename>")
-def imagefile(post_type: int, post_ident: str, imagename: str):
+@optional_login
+def imagefile(user: User | None, post_type: int, post_ident: str, imagename: str):
+    post = get_post(post_type, post_ident)
+    if post is not None and not post.viewable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to the post."}, 403
+
     image = Image.get(post_type, post_ident, imagename)
     if image is None or not image.data:
         return {"code": "PAGE_NOT_FOUND", "msg": "Image not found."}, 404
@@ -88,3 +110,49 @@ def imagefile(post_type: int, post_ident: str, imagename: str):
     response.headers["ETag"] = etag
     response.headers["Cache-Control"] = "public, max-age=600"
     return response
+
+
+@images_bp.put("/<int:post_type>/<post_ident>/<path:imagename>")
+@login_required
+def images_reupload(user: User, post_type: int, post_ident: str, imagename: str):
+    _, error = _can_manage_post(user, post_type, post_ident)
+    if error:
+        return error
+
+    image = Image.get(post_type, post_ident, imagename)
+    if image is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Image not found."}, 404
+
+    imgfile = request.files.get("image") or request.files.get("imgfile")
+    if imgfile is None:
+        return {"code": "INVALID_INPUT", "msg": "Missing image file."}, 400
+
+    data = imgfile.read()
+    if not data:
+        return {"code": "INVALID_INPUT", "msg": "Empty image file."}, 400
+
+    # Keep the original filename; only replace binary content.
+    image.data = data
+    image.size = len(data)
+    guessed = mimetypes.guess_type(image.name)[0]
+    image.mimetype = (
+        getattr(imgfile, "mimetype", None) or guessed or image.mimetype
+    )
+    db.session.commit()
+    return {"data": {"image": _image_item(image)}}
+
+
+@images_bp.delete("/<int:post_type>/<post_ident>/<path:imagename>")
+@login_required
+def images_delete(user: User, post_type: int, post_ident: str, imagename: str):
+    _, error = _can_manage_post(user, post_type, post_ident)
+    if error:
+        return error
+
+    image = Image.get(post_type, post_ident, imagename)
+    if image is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Image not found."}, 404
+
+    db.session.delete(image)
+    db.session.commit()
+    return {"msg": "Image deleted."}

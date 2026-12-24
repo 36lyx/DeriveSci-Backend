@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
-from models import Prob, ProbSolution
+from models import Image, Prob, ProbSolution, clear_comments, db
 from utils import login_required, optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
@@ -138,6 +138,59 @@ def probs_edit(user: User, probno: str):
     if not status:
         return {"code": "EDIT_FAILED", "msg": str(result)}, 400
     return {"data": result.to_dict()}
+
+
+@probs_bp.delete("/collections/<probno>")
+@login_required
+def probs_delete(user: User, probno: str):
+    prob = Prob.get(probno)
+    if prob is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
+    if not prob.editable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to delete the problem."}, 403
+
+    data = request.get_json(silent=True) or {}
+    confirm_probno = str(data.get("probNo") or data.get("probno") or "").strip()
+    if not confirm_probno:
+        return {"code": "INVALID_INPUT", "msg": "Empty problem number."}, 400
+    if confirm_probno != prob.probno:
+        return {
+            "code": "INVALID_INPUT",
+            "msg": "Problem number confirmation mismatch.",
+        }, 400
+
+    # Clear images for the problem and its solutions (no FK cascade on images).
+    for image in Image.for_post(0, prob.probno):
+        db.session.delete(image)
+    for solution in list(prob.solutions):
+        for image in Image.for_post(1, solution.get_post_ident()):
+            db.session.delete(image)
+
+    prob.tags.clear()
+    clear_comments(prob)
+    db.session.delete(prob)
+    db.session.commit()
+    return {"msg": "Problem deleted."}
+
+
+@probs_bp.post("/collections/<probno>/set-official")
+@login_required
+def probs_set_official(user: User, probno: str):
+    if not user.isadmin:
+        return {"code": "NO_ACCESS", "msg": "Admin required."}, 403
+
+    prob = Prob.get(probno)
+    if prob is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
+
+    data = request.get_json(silent=True) or {}
+    if "isOfficial" in data:
+        prob.isofficial = bool(data.get("isOfficial"))
+    else:
+        # Toggle when the target value is omitted, matching the legacy API.
+        prob.isofficial = not bool(prob.isofficial)
+    db.session.commit()
+    return {"data": {"isOfficial": bool(prob.isofficial)}}
 
 
 @probs_bp.get("/collections/<probno>/solutions/<int:solno>")
