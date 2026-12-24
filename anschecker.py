@@ -190,9 +190,7 @@ def _build_subs(
         name = str(key).strip()
         if not name:
             continue
-        val = _parse_context_value(
-            raw, imag_variables=imag_variables, timeout=timeout
-        )
+        val = _parse_context_value(raw, imag_variables=imag_variables, timeout=timeout)
         if val is None:
             continue
         # 默认实数；imag 列表中的为一般复数符号。两种键都挂上以防假设不一致。
@@ -222,7 +220,9 @@ def _apply_subs(
     return out
 
 
-def _split_testpoint(tp: Any) -> tuple[dict[str, Any] | None, str | None, TPStatus | None]:
+def _split_testpoint(
+    tp: Any,
+) -> tuple[dict[str, Any] | None, str | None, TPStatus | None]:
     """拆成 (context, gold_str, 错误状态)。错误时前两者为 None。"""
     if isinstance(tp, str):
         return {}, tp, None
@@ -259,9 +259,7 @@ def _parse_user(
     超时由 Math-Verify 在主线程用 signal 处理；不可再套线程版 func_timeout。
     """
     try:
-        parsed = parse_answer(
-            userans, timeout=timeout, imag_variables=imag_variables
-        )
+        parsed = parse_answer(userans, timeout=timeout, imag_variables=imag_variables)
     except TimeoutException:
         return None, TPStatus.TIMEOUT
     except Exception:

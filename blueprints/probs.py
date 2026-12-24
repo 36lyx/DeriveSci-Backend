@@ -14,11 +14,30 @@ if TYPE_CHECKING:
 from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
+import json
+
 from anschecker import serialize_check_result
-from models import Image, Prob, ProbSolution, clear_comments, db
+from models import Image, Prob, ProbSolution, Submission, clear_comments, db
 from utils import login_required, optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
+
+
+def _answer_field_labels(prob: Prob) -> list[str]:
+    answers = prob.get_answer()
+    labels: list[str] = []
+    for index, item in enumerate(answers):
+        label = None
+        if isinstance(item, dict):
+            raw = item.get("label")
+            if raw is None or raw == "":
+                raw = item.get("tag")
+            if isinstance(raw, str):
+                label = raw.strip() or None
+        if not label:
+            label = "提交答案" if len(answers) == 1 else f"小题 {index + 1} 的答案"
+        labels.append(label)
+    return labels
 
 
 @probs_bp.get("/collections/")
@@ -236,6 +255,63 @@ def probs_submit(user: User, probno: str):
     payload = serialize_check_result(answer_eval, testpoints)
     payload["submitId"] = submission.submitid
     payload["probNo"] = prob.probno
+    payload["answerFields"] = _answer_field_labels(prob)
+    payload["submitter"] = user.to_dict()
+    if isinstance(answer, list):
+        payload["rawAnswers"] = answer
+    else:
+        payload["rawAnswers"] = [answer]
+    return {"data": payload}
+
+
+def _submission_payload(submission: Submission, user: User):
+    if not submission.viewable_for(user):
+        return None, ({"code": "NO_ACCESS", "msg": "No access to the submission."}, 403)
+
+    prob = submission.prob
+    if prob is None:
+        return None, ({"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404)
+
+    stored = submission.answer or ""
+    try:
+        parsed_raw = json.loads(stored)
+    except json.JSONDecodeError:
+        parsed_raw = stored
+    if isinstance(parsed_raw, list):
+        answer = ["" if item is None else str(item) for item in parsed_raw]
+    else:
+        answer = str(parsed_raw)
+
+    answer_eval, testpoints = prob.check_answers(answer)
+    if answer_eval is None and not testpoints:
+        return None, (
+            {"code": "NO_ANSWER", "msg": "Problem has no standard answer configured."},
+            400,
+        )
+
+    payload = serialize_check_result(answer_eval, testpoints)
+    payload["submitId"] = submission.submitid
+    payload["probNo"] = prob.probno
+    payload["isPassed"] = bool(submission.ispassed)
+    payload["score"] = int(submission.score or 0)
+    payload["answerFields"] = _answer_field_labels(prob)
+    payload["submitter"] = submission.user.to_dict() if submission.user else None
+    if isinstance(answer, list):
+        payload["rawAnswers"] = answer
+    else:
+        payload["rawAnswers"] = [answer]
+    return payload, None
+
+
+@probs_bp.get("/submissions/<int:submit_id>")
+@login_required
+def submission_get(user: User, submit_id: int):
+    submission = db.session.get(Submission, submit_id)
+    if submission is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Submission not found."}, 404
+    payload, error = _submission_payload(submission, user)
+    if error:
+        return error
     return {"data": payload}
 
 

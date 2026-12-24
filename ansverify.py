@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import enum
 import re
+import threading
 from collections.abc import Sequence
 from typing import TypeAlias
 
@@ -39,6 +40,31 @@ __all__ = [
 ]
 
 ParsedAnswer: TypeAlias = list[Basic | MatrixBase | str]
+
+
+def _signal_timeout_supported() -> bool:
+    """Math-Verify 用 SIGALRM 做超时，仅主线程可靠。
+
+    Flask / WSGI 默认在工作线程中处理请求；在非主线程上传 timeout
+    会导致 ``verify`` 静默失败（返回 False），从而把正确的答案判成错误。
+    """
+    return threading.current_thread() is threading.main_thread()
+
+
+def _effective_timeout(timeout: int | float | None) -> int | None:
+    """返回可安全传给 Math-Verify 的超时秒数；无法使用 signal 时为 None。"""
+    if timeout is None:
+        return None
+    try:
+        value = float(timeout)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    if not _signal_timeout_supported():
+        return None
+    return max(1, int(value))
+
 
 # 积分常数常见写法：C, c, C1, c_1, C_2, ...
 _INTEGRATION_CONST_RE = re.compile(r"^C_?\d*$", re.IGNORECASE)
@@ -439,14 +465,20 @@ def _latex_wrap_candidates(text: str) -> list[str]:
     return out
 
 
-def _parse_with_math_verify(text: str, *, parsing_timeout: int) -> ParsedAnswer:
-    return mv_parse(
-        text,
-        parsing_timeout=parsing_timeout,
-        fallback_mode="first_match",
-        extraction_mode="any_match",
-        raise_on_error=False,
-    )
+def _parse_with_math_verify(
+    text: str, *, parsing_timeout: int | None
+) -> ParsedAnswer:
+    # math_verify: None/<=0 disables signal timeout (required off the main thread).
+    kwargs: dict = {
+        "fallback_mode": "first_match",
+        "extraction_mode": "any_match",
+        "raise_on_error": False,
+    }
+    if parsing_timeout is not None and parsing_timeout > 0:
+        kwargs["parsing_timeout"] = parsing_timeout
+    else:
+        kwargs["parsing_timeout"] = 0
+    return mv_parse(text, **kwargs)
 
 
 def _coerce_sympy_value(expr: object) -> Basic | MatrixBase | None:
@@ -503,7 +535,7 @@ def _parse_with_sympy(
 def _try_math_verify(
     text: str,
     *,
-    parsing_timeout: int,
+    parsing_timeout: int | None,
     source_text: str | None = None,
     imag_variables: frozenset[str] = frozenset(),
 ) -> ParsedAnswer | None:
@@ -557,7 +589,7 @@ def parse_answer(
         if isinstance(imag_variables, frozenset)
         else _normalize_name_set(imag_variables)
     )
-    parsing_timeout = max(1, int(timeout))
+    parsing_timeout = _effective_timeout(timeout)
     fenced = _has_math_fence(plain)
     sympy_plain = not fenced and _looks_like_sympy_plain(plain)
 
@@ -770,7 +802,9 @@ def is_equivalent(
         else _normalize_name_set(imag_variables)
     )
 
-    parse_timeout = _DEFAULT_PARSE_TIMEOUT if timeout is None else timeout
+    parse_timeout = (
+        _DEFAULT_PARSE_TIMEOUT if timeout is None else timeout
+    )
     try:
         gold_parsed = (
             parse_answer(gold, timeout=parse_timeout, imag_variables=imag_names)
@@ -803,11 +837,8 @@ def is_equivalent(
         except Exception:
             return False
 
-    verify_timeout: int | None
-    if timeout is None:
-        verify_timeout = None
-    else:
-        verify_timeout = max(1, int(timeout))
+    # SIGALRM timeouts only work on the main thread (see _effective_timeout).
+    verify_timeout = _effective_timeout(timeout)
 
     try:
         return bool(

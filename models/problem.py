@@ -340,6 +340,23 @@ class Submission(db.Model):
         server_default=db.func.utc_timestamp(),
     )
 
+    def viewable_for(self, user: User | None) -> bool:
+        """管理员可见全部；题目作者可见该题全部提交；提交者可见自己的提交。"""
+        if user is None:
+            return False
+        if user.isadmin:
+            return True
+        if self.userid is not None and self.userid == user.uid:
+            return True
+        # Prefer relationship; fall back to sourceuid if prob is not loaded.
+        prob = self.prob
+        if prob is not None:
+            if prob.source is not None and prob.source == user:
+                return True
+            if prob.sourceuid is not None and prob.sourceuid == user.uid:
+                return True
+        return False
+
     def __lt__(self, sub):
         return self.probno < sub.probno
 

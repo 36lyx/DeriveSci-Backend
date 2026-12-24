@@ -279,7 +279,21 @@
   - `parsedAnswers: list`：与小题对齐；每项为用户该空解析结果的 LaTeX 字符串，解析失败为 `null`；
   - `testpoints: list`：与小题对齐；每项为该空各测试点状态名字符串列表，取值见下；
   - `isPassed: bool`：是否全部测试点正确；
-  - `score: int`：得分，按测试点正确比例×100 取整（无测试点时为 `0`）。
+  - `score: int`：得分，按测试点正确比例×100 取整（无测试点时为 `0`）；
+  - `rawAnswers: list`：用户提交的原始答案字符串列表；
+  - `answerFields: list`：小题标签字符串列表（与 `answerFields[].label` 对齐）；
+  - `submitter`：提交者用户基本信息（或 `null`）。
+
+#### `GET /api/probs/submissions/<submitId>`
+
+调用时必须携带登录态。可见范围由 `Submission.viewable_for()` 决定：管理员可查看全部；题目作者可查看该题全部提交；提交者可查看自己的提交；其余人无权查看他人提交。返回结构与提交接口的 `data` 一致（重新判题得到 `parsedAnswers` / `testpoints`，`score` / `isPassed` 取库中记录）。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：提交或题目不存在；
+- `NO_ACCESS`：无权查看；
+- `NO_ANSWER`：题目未配置标准答案；
+- `data`：同 `POST .../submit`。
 
 测试点状态名（`testpoints` 元素）：
 
