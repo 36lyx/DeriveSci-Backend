@@ -167,6 +167,25 @@
 - `data`
   - `probs: list`：当前用户可查看的题目列表，每项为题目列表项。
 
+#### `POST /api/probs/collections/`
+
+调用时必须携带登录态。
+
+请求体：
+
+- `probNo`
+- `title`
+- `statement`
+- `tags: list`（可选，默认 `[]`）
+- `answer`（可选；若出现该字段则按答案规范校验并写入，否则答案为空）
+- `isOfficial: bool`（可选；仅管理员生效，默认 `true`；非管理员忽略）
+
+返回值：
+
+- `INVALID_INPUT`：`tags` 非列表；
+- `CREATE_FAILED`：编号/标题/题面非法，编号已存在，或答案非法；
+- `data`：题目详情。管理员创建的题目 `reviewStatus` 为 `1`，否则为 `-1`。
+
 #### `POST /api/probs/collections/search-content`
 
 调用时可选携带登录态。
@@ -188,6 +207,25 @@
 
 - `PAGE_NOT_FOUND`：题目不存在；
 - `NO_ACCESS`：当前用户无权查看该题；
+- `data`：题目详情。
+
+#### `PUT /api/probs/collections/<probno>`
+
+调用时必须携带登录态。仅作者或管理员可编辑。不可修改 `probNo`。
+
+请求体：
+
+- `title`（可选）
+- `statement`（可选）
+- `tags: list`（可选）
+- `answer`（可选；若出现该字段则更新答案，否则保留原答案）
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：无权编辑；
+- `INVALID_INPUT`：`tags` 非列表；
+- `EDIT_FAILED`：标题/题面为空或答案非法；
 - `data`：题目详情。
 
 #### `GET /api/probs/collections/<probno>/solutions/<solno>`
@@ -212,6 +250,20 @@
 - `NO_ACCESS`：无权查看；
 - `data`
   - `images: list`：每项含 `name`、`size`、`mimeType`、`url`。
+
+#### `POST /images/<post_type>/<post_ident>/`
+
+调用时必须携带登录态。请求为 `multipart/form-data`，字段 `images` 为图片文件（可多个）。
+
+权限：对应内容存在时需可编辑；若 `post_type` 为 `0` 且题目尚不存在，允许为该编号预上传图片。
+
+返回值：
+
+- `INVALID_INPUT`：帖子标识为空；
+- `NO_ACCESS`：无权上传；
+- `UPLOAD_FAILED`：未提供文件、文件名为空、或文件名冲突；
+- `data`
+  - `images: list`：新上传项，每项含 `name`、`size`、`mimeType`、`url`。
 
 #### `GET /images/<post_type>/<post_ident>/<imagename>`
 

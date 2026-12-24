@@ -47,26 +47,35 @@ class Image(db.Model):
 
     @classmethod
     def add_many(cls, user, post_type, post_ident, imgfiles):
-        if not imgfiles:
-            return "No image files."
-        for imgfile in imgfiles:
-            filename = getattr(imgfile, "filename", None)
-            if not filename or not str(filename).strip():
-                return "Empty file name."
+        files = [
+            imgfile
+            for imgfile in (imgfiles or [])
+            if getattr(imgfile, "filename", None) and str(imgfile.filename).strip()
+        ]
+        if not files:
+            return "No image files.", []
+        for imgfile in files:
+            filename = str(imgfile.filename).strip()
             if cls.get(post_type, post_ident, filename) is not None:
-                return "File name has been used."
-        for imgfile in imgfiles:
+                return "File name has been used.", []
+        saved = []
+        for imgfile in files:
+            filename = str(imgfile.filename).strip()
             imgdata = imgfile.read()
-            if len(imgdata):
-                img = cls(
-                    post_type=int(post_type),
-                    post_ident=str(post_ident),
-                    name=imgfile.filename,
-                    uid=user.uid,
-                    size=len(imgdata),
-                    data=imgdata,
-                    mimetype=mimetypes.guess_type(imgfile.filename)[0],
-                )
-                db.session.add(img)
+            if not len(imgdata):
+                continue
+            img = cls(
+                post_type=int(post_type),
+                post_ident=str(post_ident),
+                name=filename,
+                uid=user.uid,
+                size=len(imgdata),
+                data=imgdata,
+                mimetype=mimetypes.guess_type(filename)[0],
+            )
+            db.session.add(img)
+            saved.append(img)
+        if not saved:
+            return "No image files.", []
         db.session.commit()
-        return None
+        return None, saved

@@ -15,7 +15,7 @@ from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
 from models import Prob, ProbSolution
-from utils import optional_login
+from utils import login_required, optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
 
@@ -33,6 +33,46 @@ def probs_collections(user: User | None):
             "probs": [prob.to_list_item() for prob in probs if prob.viewable_for(user)]
         }
     }
+
+
+@probs_bp.post("/collections/")
+@login_required
+def probs_create(user: User):
+    data = request.get_json(silent=True) or {}
+    probno = (data.get("probNo") or "").strip()
+    title = (data.get("title") or "").strip()
+    statement = data.get("statement")
+    if statement is not None:
+        statement = str(statement)
+    tags = data.get("tags") or []
+    if not isinstance(tags, list):
+        return {"code": "INVALID_INPUT", "msg": "tags must be a list."}, 400
+    tags = [str(tag).strip() for tag in tags if str(tag).strip()]
+
+    is_official = False
+    if user.isadmin:
+        raw_official = data.get("isOfficial")
+        is_official = True if raw_official is None else bool(raw_official)
+
+    update_answer = "answer" in data
+    answer = data.get("answer") if update_answer else None
+
+    kwargs = {
+        "probno": probno,
+        "probtitle": title,
+        "statement": statement,
+        "source": user,
+        "review_status": 1 if user.isadmin else -1,
+        "isofficial": is_official,
+        "tags": tags,
+    }
+    if update_answer:
+        kwargs["answer"] = answer
+
+    status, result = Prob.create(**kwargs)
+    if not status:
+        return {"code": "CREATE_FAILED", "msg": str(result)}, 400
+    return {"data": result.to_dict()}
 
 
 @probs_bp.post("/collections/search-content")
@@ -65,6 +105,39 @@ def probs_get(user: User | None, probno: str):
     if not prob.viewable_for(user):
         return {"code": "NO_ACCESS", "msg": "No access to the problem."}, 403
     return {"data": prob.to_dict()}
+
+
+@probs_bp.put("/collections/<probno>")
+@login_required
+def probs_edit(user: User, probno: str):
+    prob = Prob.get(probno)
+    if prob is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
+    if not prob.editable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to edit the problem."}, 403
+
+    data = request.get_json(silent=True) or {}
+    title = data.get("title")
+    statement = data.get("statement")
+    tags = data.get("tags")
+    if tags is not None and not isinstance(tags, list):
+        return {"code": "INVALID_INPUT", "msg": "tags must be a list."}, 400
+    if tags is not None:
+        tags = [str(tag).strip() for tag in tags if str(tag).strip()]
+
+    update_answer = "answer" in data
+    answer = data.get("answer") if update_answer else None
+
+    status, result = prob.edit(
+        None if title is None else str(title).strip(),
+        tags,
+        statement,
+        answer,
+        update_answer=update_answer,
+    )
+    if not status:
+        return {"code": "EDIT_FAILED", "msg": str(result)}, 400
+    return {"data": result.to_dict()}
 
 
 @probs_bp.get("/collections/<probno>/solutions/<int:solno>")

@@ -168,21 +168,27 @@ class Prob(db.Model):
             .all()
         )
 
-    def edit(self, probtitle, tags, statement, answer):
-        ok, stored_answer = normalize_answer(answer)
-        if not ok:
-            return False, stored_answer
-        if probtitle:
-            self.probtitle = probtitle
-        if statement:
+    def edit(self, probtitle, tags, statement, answer=None, *, update_answer=False):
+        if update_answer:
+            ok, stored_answer = normalize_answer(answer)
+            if not ok:
+                return False, stored_answer
+            self.answer = stored_answer
+        if probtitle is not None:
+            if not str(probtitle).strip():
+                return False, "Empty title."
+            self.probtitle = str(probtitle).strip()
+        if statement is not None:
+            if not str(statement).strip():
+                return False, "Empty statement of the problem."
             self.statement = statement
-        self.answer = stored_answer
-        tag_objs = set()
-        for tagtitle in tags or []:
-            tag = Tag.get(tagtitle, create=True)
-            if tag is not None:
-                tag_objs.add(tag)
-        self.tags = tag_objs
+        if tags is not None:
+            tag_objs = set()
+            for tagtitle in tags:
+                tag = Tag.get(tagtitle, create=True)
+                if tag is not None:
+                    tag_objs.add(tag)
+            self.tags = tag_objs
         self.updated_at = _utcnow()
         db.session.commit()
         return True, self
