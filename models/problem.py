@@ -10,7 +10,7 @@ import json
 
 from anschecker import check_answers, testpoints_passedlist
 
-from .base import db, list2csv, datetime2iso
+from .base import db, list2csv, datetime2iso, _utcnow
 from .user import User
 
 __all__ = [
@@ -74,10 +74,19 @@ class Prob(db.Model):
     __tablename__ = "probs"
     probno = db.Column(db.String(16), primary_key=True)
     probtitle = db.Column(db.String(64))
-    timestamp = db.Column(
+    created_at = db.Column(
         db.DateTime,
         default=db.func.utc_timestamp(),
         server_default=db.func.utc_timestamp(),
+        nullable=False,
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+        onupdate=db.func.utc_timestamp(),
+        server_onupdate=db.func.utc_timestamp(),
+        nullable=False,
     )
     tags = db.relationship(
         "Tag", secondary=prob_tag, back_populates="probs", collection_class=set
@@ -174,6 +183,7 @@ class Prob(db.Model):
             if tag is not None:
                 tag_objs.add(tag)
         self.tags = tag_objs
+        self.updated_at = _utcnow()
         db.session.commit()
         return True, self
 
@@ -182,6 +192,7 @@ class Prob(db.Model):
             tag = Tag.get(tagtitle, create=True)
             if tag is not None:
                 tag.probs.add(self)
+        self.updated_at = _utcnow()
         db.session.commit()
 
     def viewable_for(self, user: User | None):
@@ -206,15 +217,32 @@ class Prob(db.Model):
         }
 
     def to_dict(self):
+        answers = self.get_answer()
+        answer_fields = []
+        for index, item in enumerate(answers):
+            label = None
+            if isinstance(item, dict):
+                # Stored answers use "label"; older data may still use "tag".
+                raw = item.get("label")
+                if raw is None or raw == "":
+                    raw = item.get("tag")
+                if isinstance(raw, str):
+                    label = raw.strip() or None
+            if not label:
+                label = "提交答案" if len(answers) == 1 else f"小题 {index + 1} 的答案"
+            answer_fields.append({"label": label})
         return {
             "probNo": self.probno,
             "title": self.probtitle,
-            "lastModifiedAt": datetime2iso(self.timestamp),
+            "createdAt": datetime2iso(self.created_at),
+            "updatedAt": datetime2iso(self.updated_at),
             "tags": [tag.tagtitle for tag in self.tags],
             "statement": self.statement,
             "isOfficial": self.isofficial,
             "reviewStatus": self.review_status,
             "reviewComment": self.review_comment,
+            "source": self.source.to_dict() if self.source else None,
+            "answerFields": answer_fields,
         }
 
     def __str__(self):
@@ -294,10 +322,19 @@ class ProbSolution(db.Model):
     userid = db.Column(db.Integer, db.ForeignKey("users.uid", ondelete="set null"))
     title = db.Column(db.String(128), nullable=False)
     content = db.Column(db.Text, nullable=False)
-    timestamp = db.Column(
+    created_at = db.Column(
         db.DateTime,
         default=db.func.utc_timestamp(),
         server_default=db.func.utc_timestamp(),
+        nullable=False,
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+        onupdate=db.func.utc_timestamp(),
+        server_onupdate=db.func.utc_timestamp(),
+        nullable=False,
     )
     post_type = 1
 
@@ -327,6 +364,7 @@ class ProbSolution(db.Model):
             self.title = title
         if content:
             self.content = content
+        self.updated_at = _utcnow()
         db.session.commit()
         return True, self
 

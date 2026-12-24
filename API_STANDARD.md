@@ -134,7 +134,7 @@
 - `data`
   - `probNos: list`：内容匹配且当前用户可查看的题目编号列表。
 
-#### `GET /api/probs/<probno>`
+#### `GET /api/probs/collections/<probno>`
 
 调用时可选携带登录态。
 
@@ -142,4 +142,25 @@
 
 - `PAGE_NOT_FOUND`：题目不存在；
 - `NO_ACCESS`：当前用户无权查看该题；
-- `data`：题目详情。
+- `data`：题目详情，包含 `probNo`、`title`、`createdAt`、`updatedAt`、`tags: list`、`statement`、`isOfficial: bool`、`reviewStatus: int`、`reviewComment`、`source`（用户基本信息或 `null`）、`answerFields: list`（每项含 `label`，取自答案 JSON 的 `label` 字段，不含标准答案）。
+
+### 图片
+
+#### `GET /images/<post_type>/<post_ident>/`
+
+调用时可选携带登录态。对应内容需对当前用户可见。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：内容不存在；
+- `NO_ACCESS`：无权查看；
+- `data`
+  - `images: list`：每项含 `name`、`size`、`mimeType`、`url`。
+
+#### `GET /images/<post_type>/<post_ident>/<imagename>`
+
+直接返回图片二进制内容（与旧站路径一致）。支持 `ETag` / `If-None-Match` 缓存。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：图片不存在。

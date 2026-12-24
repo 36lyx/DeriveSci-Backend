@@ -6,7 +6,7 @@ Copyright (c) 2026 Louis Liu  All rights reserved.
 
 from __future__ import annotations
 
-from .base import db
+from .base import db, _utcnow
 
 __all__ = [
     "Article",
@@ -19,10 +19,19 @@ class Article(db.Model):
     userid = db.Column(db.Integer, db.ForeignKey("users.uid", ondelete="set null"))
     title = db.Column(db.String(128), nullable=False)
     content = db.Column(db.Text, nullable=False)
-    timestamp = db.Column(
+    created_at = db.Column(
         db.DateTime,
         default=db.func.utc_timestamp(),
         server_default=db.func.utc_timestamp(),
+        nullable=False,
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=db.func.utc_timestamp(),
+        server_default=db.func.utc_timestamp(),
+        onupdate=db.func.utc_timestamp(),
+        server_onupdate=db.func.utc_timestamp(),
+        nullable=False,
     )
     post_type = 3
 
@@ -52,6 +61,7 @@ class Article(db.Model):
             self.title = title
         if content:
             self.content = content
+        self.updated_at = _utcnow()
         db.session.commit()
         return True, self
 

@@ -55,7 +55,7 @@ def probs_search_content(user: User | None):
     }
 
 
-@probs_bp.get("/<probno>")
+@probs_bp.get("/collections/<probno>")
 @optional_login
 def probs_get(user: User | None, probno: str):
     prob = Prob.get(probno)
