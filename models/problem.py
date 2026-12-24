@@ -216,6 +216,12 @@ class Prob(db.Model):
             "source": self.source.to_dict() if self.source else None,
         }
 
+    def to_summary(self):
+        item = self.to_list_item()
+        item["createdAt"] = datetime2iso(self.created_at)
+        item["updatedAt"] = datetime2iso(self.updated_at)
+        return item
+
     def to_dict(self):
         answers = self.get_answer()
         answer_fields = []
@@ -231,6 +237,7 @@ class Prob(db.Model):
             if not label:
                 label = "提交答案" if len(answers) == 1 else f"小题 {index + 1} 的答案"
             answer_fields.append({"label": label})
+        solutions = sorted(self.solutions, key=lambda s: s.solno)
         return {
             "probNo": self.probno,
             "title": self.probtitle,
@@ -243,6 +250,7 @@ class Prob(db.Model):
             "reviewComment": self.review_comment,
             "source": self.source.to_dict() if self.source else None,
             "answerFields": answer_fields,
+            "firstSolNo": solutions[0].solno if solutions else None,
         }
 
     def __str__(self):
@@ -340,6 +348,27 @@ class ProbSolution(db.Model):
 
     def get_post_ident(self):
         return list2csv([self.probno, self.solno])
+
+    def to_list_item(self):
+        return {
+            "probNo": self.probno,
+            "solNo": self.solno,
+            "title": self.title,
+            "source": self.user.to_dict() if self.user else None,
+        }
+
+    def to_dict(self, suggested=None):
+        return {
+            "probNo": self.probno,
+            "solNo": self.solno,
+            "title": self.title,
+            "content": self.content,
+            "createdAt": datetime2iso(self.created_at),
+            "updatedAt": datetime2iso(self.updated_at),
+            "source": self.user.to_dict() if self.user else None,
+            "prob": self.prob.to_summary() if self.prob else None,
+            "suggested": [s.to_list_item() for s in (suggested or [])],
+        }
 
     def get_toplevel_comments(self):
         from .comment import Comment

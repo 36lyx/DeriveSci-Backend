@@ -29,6 +29,52 @@
 - `introduction`
 - `avatar`（用户头像链接）
 
+### 题目列表项
+
+字段：
+
+- `probNo`
+- `title`
+- `tags: list`
+- `isOfficial: bool`
+- `reviewStatus: int`
+- `source`（用户基本信息或 `null`）
+
+### 题目概要
+
+在题目列表项基础上增加：
+
+- `createdAt`
+- `updatedAt`
+
+### 题目详情
+
+在题目概要基础上增加：
+
+- `statement`
+- `reviewComment`
+- `answerFields: list`（每项含 `label`，取自答案 JSON 的 `label` 字段，不含标准答案）
+- `firstSolNo: int | null`（该题 `solNo` 最小的题解编号，无题解时为 `null`）
+
+### 题解列表项
+
+字段：
+
+- `probNo`
+- `solNo: int`
+- `title`
+- `source`（用户基本信息或 `null`）
+
+### 题解详情
+
+在题解列表项基础上增加：
+
+- `content`
+- `createdAt`
+- `updatedAt`
+- `prob`（题目概要）
+- `suggested: list`（同题其他可见题解推荐，至多 3 项，每项为题解列表项）
+
 ## API 规范
 
 ### “需要携带登录态”与“可选携带登录态”的路由规范
@@ -119,7 +165,7 @@
 返回值：
 
 - `data`
-  - `probs: list`：当前用户可查看的题目列表，每项包含 `probNo`、`title`、`tags: list`、`isOfficial: bool`、`reviewStatus: int`、`source`（用户基本信息或 `null`）。
+  - `probs: list`：当前用户可查看的题目列表，每项为题目列表项。
 
 #### `POST /api/probs/collections/search-content`
 
@@ -142,7 +188,17 @@
 
 - `PAGE_NOT_FOUND`：题目不存在；
 - `NO_ACCESS`：当前用户无权查看该题；
-- `data`：题目详情，包含 `probNo`、`title`、`createdAt`、`updatedAt`、`tags: list`、`statement`、`isOfficial: bool`、`reviewStatus: int`、`reviewComment`、`source`（用户基本信息或 `null`）、`answerFields: list`（每项含 `label`，取自答案 JSON 的 `label` 字段，不含标准答案）。
+- `data`：题目详情。
+
+#### `GET /api/probs/collections/<probno>/solutions/<solno>`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题解不存在；
+- `NO_ACCESS`：当前用户无权查看该题解；
+- `data`：题解详情。
 
 ### 图片
 

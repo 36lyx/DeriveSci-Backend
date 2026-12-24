@@ -5,6 +5,7 @@ Copyright (c) 2026 Zatursure  All rights reserved.
 题集题目相关的若干路由。
 """
 
+import random
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 from flask import Blueprint, request
 from sqlalchemy.orm import joinedload, subqueryload
 
-from models import Prob
+from models import Prob, ProbSolution
 from utils import optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
@@ -64,3 +65,20 @@ def probs_get(user: User | None, probno: str):
     if not prob.viewable_for(user):
         return {"code": "NO_ACCESS", "msg": "No access to the problem."}, 403
     return {"data": prob.to_dict()}
+
+
+@probs_bp.get("/collections/<probno>/solutions/<int:solno>")
+@optional_login
+def solutions_get(user: User | None, probno: str, solno: int):
+    solution = ProbSolution.get(probno, solno)
+    if solution is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Solution not found."}, 404
+    if not solution.viewable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to the solution."}, 403
+    others = [
+        s
+        for s in solution.prob.solutions
+        if s.solno != solution.solno and s.viewable_for(user)
+    ]
+    suggested = random.sample(others, min(len(others), 3))
+    return {"data": solution.to_dict(suggested=suggested)}
