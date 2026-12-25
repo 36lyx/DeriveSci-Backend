@@ -92,7 +92,7 @@ def probs_create(user: User):
     status, result = Prob.create(**kwargs)
     if not status:
         return {"code": "CREATE_FAILED", "msg": str(result)}, 400
-    return {"data": result.to_dict()}
+    return {"data": result.to_dict(user)}
 
 
 @probs_bp.get("/tags/")
@@ -159,7 +159,7 @@ def probs_get(user: User | None, probno: str):
         return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
     if not prob.viewable_for(user):
         return {"code": "NO_ACCESS", "msg": "No access to the problem."}, 403
-    return {"data": prob.to_dict()}
+    return {"data": prob.to_dict(user)}
 
 
 @probs_bp.put("/collections/<probno>")
@@ -192,7 +192,7 @@ def probs_edit(user: User, probno: str):
     )
     if not status:
         return {"code": "EDIT_FAILED", "msg": str(result)}, 400
-    return {"data": result.to_dict()}
+    return {"data": result.to_dict(user)}
 
 
 @probs_bp.delete("/collections/<probno>")

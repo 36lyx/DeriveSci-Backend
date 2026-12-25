@@ -284,7 +284,7 @@ class Prob(db.Model):
         item["updatedAt"] = datetime2iso(self.updated_at)
         return item
 
-    def to_dict(self):
+    def to_dict(self, user: User | None = None):
         answers = self.get_answer()
         answer_fields = []
         for index, item in enumerate(answers):
@@ -300,7 +300,7 @@ class Prob(db.Model):
                 label = "提交答案" if len(answers) == 1 else f"小题 {index + 1} 的答案"
             answer_fields.append({"label": label})
         solutions = sorted(self.solutions, key=lambda s: s.solno)
-        return {
+        data = {
             "probNo": self.probno,
             "title": self.probtitle,
             "createdAt": datetime2iso(self.created_at),
@@ -317,6 +317,10 @@ class Prob(db.Model):
             "answerFields": answer_fields,
             "firstSolNo": solutions[0].solno if solutions else None,
         }
+        # Gold answers are only exposed to users who may edit the problem.
+        if self.editable_for(user):
+            data["answer"] = answers
+        return data
 
     def __str__(self):
         return f"问题 {self.probno}"

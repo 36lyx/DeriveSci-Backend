@@ -55,6 +55,7 @@
 - `reviewComment`
 - `answerFields: list`（每项含 `label`，取自答案 JSON 的 `label` 字段，不含标准答案）
 - `firstSolNo: int | null`（该题 `solNo` 最小的题解编号，无题解时为 `null`）
+- `answer: list`（可选；仅当前用户可编辑该题时返回，为完整标准答案 schema 列表，结构见下文「题目标准答案 JSON」）
 
 ### 题解列表项
 
@@ -227,7 +228,7 @@
 
 - `PAGE_NOT_FOUND`：题目不存在；
 - `NO_ACCESS`：当前用户无权查看该题；
-- `data`：题目详情。
+- `data`：题目详情。若当前用户为作者或管理员，额外包含 `answer`（完整标准答案）；否则不含该字段。
 
 #### `PUT /api/probs/collections/<probno>`
 
