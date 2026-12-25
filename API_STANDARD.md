@@ -35,7 +35,7 @@
 
 - `probNo`
 - `title`
-- `tags: list`
+- `tags: list`（每项为 `{id, title}`）
 - `isOfficial: bool`
 - `reviewStatus: int`
 - `source`（用户基本信息或 `null`）
@@ -176,7 +176,7 @@
 - `probNo`
 - `title`
 - `statement`
-- `tags: list`（可选，默认 `[]`）
+- `tags: list`（可选，默认 `[]`，标签**名称**字符串列表；不存在的名称会自动创建）
 - `answer`（可选；若出现该字段则按答案规范校验并写入，否则答案为空）
 - `isOfficial: bool`（可选；仅管理员生效，默认 `true`；非管理员忽略）
 
@@ -185,6 +185,26 @@
 - `INVALID_INPUT`：`tags` 非列表；
 - `CREATE_FAILED`：编号/标题/题面非法，编号已存在，或答案非法；
 - `data`：题目详情。管理员创建的题目 `reviewStatus` 为 `1`，否则为 `-1`。
+
+#### `GET /api/probs/tags/`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `data`
+  - `tags: list`：全部标签，每项为 `{id, title}`，按标题字典序。
+
+#### `GET /api/probs/tags/<tagId>`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：标签不存在；
+- `data`
+  - `tag`：`id: int`、`title`、`description`、`parents: list`、`children: list`（父/子标签为 `{id, title}`，按标题字典序）；
+  - `probs: list`：含该标签且当前用户可查看的题目列表项（其中 `tags` 为 `{id, title}` 列表）。
 
 #### `POST /api/probs/collections/search-content`
 
@@ -217,7 +237,7 @@
 
 - `title`（可选）
 - `statement`（可选）
-- `tags: list`（可选）
+- `tags: list`（可选，标签**名称**字符串列表；不存在的名称会自动创建）
 - `answer`（可选；若出现该字段则更新答案，否则保留原答案）
 
 返回值：

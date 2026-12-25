@@ -15,6 +15,7 @@ from .user import User
 
 __all__ = [
     "prob_tag",
+    "tag_parent",
     "Prob",
     "Submission",
     "ProbSolution",
@@ -96,14 +97,30 @@ prob_tag = db.Table(
     "probs_tags",
     db.Column(
         "probno",
-        db.String(16),
+        db.String(16, collation="utf8mb4_unicode_ci"),
         db.ForeignKey("probs.probno", ondelete="cascade", onupdate="cascade"),
         primary_key=True,
     ),
     db.Column(
-        "tagtitle",
-        db.String(16),
-        db.ForeignKey("tags.tagtitle", ondelete="cascade", onupdate="cascade"),
+        "tag_id",
+        db.Integer,
+        db.ForeignKey("tags.id", ondelete="cascade", onupdate="cascade"),
+        primary_key=True,
+    ),
+)
+
+tag_parent = db.Table(
+    "tags_parents",
+    db.Column(
+        "child_tag_id",
+        db.Integer,
+        db.ForeignKey("tags.id", ondelete="cascade", onupdate="cascade"),
+        primary_key=True,
+    ),
+    db.Column(
+        "parent_tag_id",
+        db.Integer,
+        db.ForeignKey("tags.id", ondelete="cascade", onupdate="cascade"),
         primary_key=True,
     ),
 )
@@ -187,6 +204,23 @@ class Prob(db.Model):
             .all()
         )
 
+    @staticmethod
+    def resolve_tag_titles(tags):
+        """Resolve a list of tag titles to Tag objects (create missing titles)."""
+        if tags is None:
+            return True, None
+        if not isinstance(tags, list):
+            return False, "tags must be a list."
+        tag_objs = set()
+        for item in tags:
+            title = str(item).strip() if item is not None else ""
+            if not title:
+                continue
+            tag = Tag.get(title, create=True)
+            if tag is not None:
+                tag_objs.add(tag)
+        return True, tag_objs
+
     def edit(self, probtitle, tags, statement, answer=None, *, update_answer=False):
         if update_answer:
             ok, stored_answer = normalize_answer(answer)
@@ -202,23 +236,23 @@ class Prob(db.Model):
                 return False, "Empty statement of the problem."
             self.statement = statement
         if tags is not None:
-            tag_objs = set()
-            for tagtitle in tags:
-                tag = Tag.get(tagtitle, create=True)
-                if tag is not None:
-                    tag_objs.add(tag)
+            ok, tag_objs = self.resolve_tag_titles(tags)
+            if not ok:
+                return False, tag_objs
             self.tags = tag_objs
         self.updated_at = _utcnow()
         db.session.commit()
         return True, self
 
     def add_tags(self, tagtitles):
-        for tagtitle in set(tagtitles or []):
-            tag = Tag.get(tagtitle, create=True)
-            if tag is not None:
-                tag.probs.add(self)
+        ok, tag_objs = self.resolve_tag_titles(list(tagtitles or []))
+        if not ok:
+            return False, tag_objs
+        for tag in tag_objs or set():
+            tag.probs.add(self)
         self.updated_at = _utcnow()
         db.session.commit()
+        return True, self
 
     def viewable_for(self, user: User | None):
         return self.review_status == 1 or (
@@ -235,7 +269,10 @@ class Prob(db.Model):
         return {
             "probNo": self.probno,
             "title": self.probtitle,
-            "tags": [tag.tagtitle for tag in self.tags],
+            "tags": [
+                tag.to_ref()
+                for tag in sorted(self.tags, key=lambda item: item.tagtitle or "")
+            ],
             "isOfficial": self.isofficial,
             "reviewStatus": self.review_status,
             "source": self.source.to_dict() if self.source else None,
@@ -268,7 +305,10 @@ class Prob(db.Model):
             "title": self.probtitle,
             "createdAt": datetime2iso(self.created_at),
             "updatedAt": datetime2iso(self.updated_at),
-            "tags": [tag.tagtitle for tag in self.tags],
+            "tags": [
+                tag.to_ref()
+                for tag in sorted(self.tags, key=lambda item: item.tagtitle or "")
+            ],
             "statement": self.statement,
             "isOfficial": self.isofficial,
             "reviewStatus": self.review_status,
@@ -311,14 +351,15 @@ class Prob(db.Model):
         kwargs["answer"] = stored_answer
 
         tags = kwargs.pop("tags", None)
+        if tags is not None:
+            ok, tag_objs = cls.resolve_tag_titles(tags)
+            if not ok:
+                return False, tag_objs
+        else:
+            tag_objs = None
         prob = cls(**kwargs)
         db.session.add(prob)
-        if tags is not None:
-            tag_objs = set()
-            for tagtitle in tags:
-                tag = Tag.get(tagtitle, create=True)
-                if tag is not None:
-                    tag_objs.add(tag)
+        if tag_objs is not None:
             prob.tags = tag_objs
         db.session.commit()
         return True, prob
@@ -485,9 +526,31 @@ class ProbSolution(db.Model):
 
 class Tag(db.Model):
     __tablename__ = "tags"
-    tagtitle = db.Column(db.String(16), primary_key=True)
+    id = db.Column(db.Integer, primary_key=True)
+    tagtitle = db.Column(
+        db.String(16, collation="utf8mb4_unicode_ci"),
+        unique=True,
+        nullable=False,
+    )
+    description = db.Column(db.Text)
     probs = db.relationship(
         "Prob", secondary=prob_tag, back_populates="tags", collection_class=set
+    )
+    parents = db.relationship(
+        "Tag",
+        secondary=tag_parent,
+        primaryjoin=id == tag_parent.c.child_tag_id,
+        secondaryjoin=id == tag_parent.c.parent_tag_id,
+        back_populates="children",
+        collection_class=set,
+    )
+    children = db.relationship(
+        "Tag",
+        secondary=tag_parent,
+        primaryjoin=id == tag_parent.c.parent_tag_id,
+        secondaryjoin=id == tag_parent.c.child_tag_id,
+        back_populates="parents",
+        collection_class=set,
     )
 
     def rename(self, new_title):
@@ -506,14 +569,65 @@ class Tag(db.Model):
     def merge_with(self, target_tag):
         if not isinstance(target_tag, Tag):
             return False, "Target tag not found."
-        if target_tag is self or target_tag.tagtitle == self.tagtitle:
+        if target_tag is self or target_tag.id == self.id:
             return True, self
         for prob in list(self.probs):
             prob.tags.remove(self)
             prob.tags.add(target_tag)
+        for parent in list(self.parents):
+            self.parents.remove(parent)
+            if parent is not target_tag:
+                target_tag.parents.add(parent)
+        for child in list(self.children):
+            self.children.remove(child)
+            if child is not target_tag:
+                target_tag.children.add(child)
+        if not target_tag.description and self.description:
+            target_tag.description = self.description
         db.session.delete(self)
         db.session.commit()
         return True, target_tag
+
+    def add_parent(self, parent_tag):
+        if not isinstance(parent_tag, Tag):
+            return False, "Parent tag not found."
+        if parent_tag is self or parent_tag.id == self.id:
+            return False, "A tag cannot be its own parent."
+        self.parents.add(parent_tag)
+        db.session.commit()
+        return True, self
+
+    def remove_parent(self, parent_tag):
+        if not isinstance(parent_tag, Tag):
+            return False, "Parent tag not found."
+        self.parents.discard(parent_tag)
+        db.session.commit()
+        return True, self
+
+    def to_ref(self):
+        return {"id": self.id, "title": self.tagtitle}
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "title": self.tagtitle,
+            "description": self.description or "",
+            "parents": [
+                parent.to_ref()
+                for parent in sorted(self.parents, key=lambda item: item.tagtitle or "")
+            ],
+            "children": [
+                child.to_ref()
+                for child in sorted(self.children, key=lambda item: item.tagtitle or "")
+            ],
+        }
+
+    @classmethod
+    def get_by_id(cls, tag_id):
+        try:
+            return db.session.get(cls, int(tag_id))
+        except (TypeError, ValueError):
+            return None
 
     @classmethod
     def get(cls, tagtitle, create=False):
@@ -522,7 +636,7 @@ class Tag(db.Model):
         title = str(tagtitle).strip()
         if not title:
             return None
-        tag = db.session.get(cls, title)
+        tag = cls.query.filter_by(tagtitle=title).first()
         if create and tag is None:
             tag = cls(tagtitle=title)
             db.session.add(tag)

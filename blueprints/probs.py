@@ -17,7 +17,7 @@ from sqlalchemy.orm import joinedload, subqueryload
 import json
 
 from anschecker import serialize_check_result
-from models import Image, Prob, ProbSolution, Submission, clear_comments, db
+from models import Image, Prob, ProbSolution, Submission, Tag, clear_comments, db
 from utils import login_required, optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
@@ -93,6 +93,41 @@ def probs_create(user: User):
     if not status:
         return {"code": "CREATE_FAILED", "msg": str(result)}, 400
     return {"data": result.to_dict()}
+
+
+@probs_bp.get("/tags/")
+@optional_login
+def probs_tags_list(user: User | None):
+    tags = Tag.query.order_by(Tag.tagtitle.asc()).all()
+    return {"data": {"tags": [tag.to_ref() for tag in tags]}}
+
+
+@probs_bp.get("/tags/<int:tag_id>")
+@optional_login
+def probs_tag_detail(user: User | None, tag_id: int):
+    tag = (
+        Tag.query.options(
+            subqueryload(Tag.parents),
+            subqueryload(Tag.children),
+            subqueryload(Tag.probs).subqueryload(Prob.tags),
+            subqueryload(Tag.probs).joinedload(Prob.source),
+        )
+        .filter_by(id=tag_id)
+        .first()
+    )
+    if tag is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Tag not found."}, 404
+
+    probs = sorted(
+        (prob for prob in tag.probs if prob.viewable_for(user)),
+        key=lambda item: item.probno or "",
+    )
+    return {
+        "data": {
+            "tag": tag.to_dict(),
+            "probs": [prob.to_list_item() for prob in probs],
+        }
+    }
 
 
 @probs_bp.post("/collections/search-content")

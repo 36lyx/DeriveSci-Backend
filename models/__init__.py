@@ -20,6 +20,7 @@ from .user import (
 from .image import Image
 from .problem import (
     prob_tag,
+    tag_parent,
     Prob,
     Submission,
     ProbSolution,
@@ -48,6 +49,7 @@ __all__ = [
     "User",
     "Image",
     "prob_tag",
+    "tag_parent",
     "Prob",
     "Submission",
     "ProbSolution",
