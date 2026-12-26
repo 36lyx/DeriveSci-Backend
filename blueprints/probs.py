@@ -350,6 +350,27 @@ def submission_get(user: User, submit_id: int):
     return {"data": payload}
 
 
+@probs_bp.post("/collections/<probno>/solutions/")
+@login_required
+def solutions_create(user: User, probno: str):
+    prob = Prob.get(probno)
+    if prob is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Problem not found."}, 404
+    if not prob.viewable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to the problem."}, 403
+
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    content = data.get("content")
+    if content is not None:
+        content = str(content)
+
+    status, result = ProbSolution.create(user, prob.probno, title, content)
+    if not status:
+        return {"code": "CREATE_FAILED", "msg": str(result)}, 400
+    return {"data": result.to_dict()}
+
+
 @probs_bp.get("/collections/<probno>/solutions/<int:solno>")
 @optional_login
 def solutions_get(user: User | None, probno: str, solno: int):
@@ -365,3 +386,26 @@ def solutions_get(user: User | None, probno: str, solno: int):
     ]
     suggested = random.sample(others, min(len(others), 3))
     return {"data": solution.to_dict(suggested=suggested)}
+
+
+@probs_bp.put("/collections/<probno>/solutions/<int:solno>")
+@login_required
+def solutions_edit(user: User, probno: str, solno: int):
+    solution = ProbSolution.get(probno, solno)
+    if solution is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Solution not found."}, 404
+    if not solution.editable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to edit the solution."}, 403
+
+    data = request.get_json(silent=True) or {}
+    title = data.get("title")
+    content = data.get("content")
+    if title is not None:
+        title = str(title).strip()
+    if content is not None:
+        content = str(content)
+
+    status, result = solution.edit(title, content)
+    if not status:
+        return {"code": "EDIT_FAILED", "msg": str(result)}, 400
+    return {"data": result.to_dict()}

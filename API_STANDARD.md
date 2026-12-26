@@ -344,6 +344,22 @@
 - `imag_variables`（可选）：非实数变量名列表；默认全部变量为实数；
 - `variables`（可选）：`antiderivative` 模式下的积分变量名列表。
 
+#### `POST /api/probs/collections/<probno>/solutions/`
+
+调用时必须携带登录态。题目须对当前用户可见。
+
+请求体：
+
+- `title`
+- `content`
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题目不存在；
+- `NO_ACCESS`：无权查看该题；
+- `CREATE_FAILED`：标题/内容为空；
+- `data`：题解详情。`solNo` 由服务端分配。
+
 #### `GET /api/probs/collections/<probno>/solutions/<solno>`
 
 调用时可选携带登录态。
@@ -352,6 +368,22 @@
 
 - `PAGE_NOT_FOUND`：题解不存在；
 - `NO_ACCESS`：当前用户无权查看该题解；
+- `data`：题解详情。
+
+#### `PUT /api/probs/collections/<probno>/solutions/<solno>`
+
+调用时必须携带登录态。仅作者或管理员可编辑。
+
+请求体：
+
+- `title`（可选）
+- `content`（可选）
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题解不存在；
+- `NO_ACCESS`：无权编辑；
+- `EDIT_FAILED`：标题或内容为空字符串；
 - `data`：题解详情。
 
 ### 图片
