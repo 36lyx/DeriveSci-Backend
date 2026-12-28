@@ -475,3 +475,35 @@ def solutions_edit(user: User, probno: str, solno: int):
             return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
 
     return {"data": result.to_dict()}
+
+
+@probs_bp.delete("/collections/<probno>/solutions/<int:solno>")
+@login_required
+def solutions_delete(user: User, probno: str, solno: int):
+    solution = ProbSolution.get(probno, solno)
+    if solution is None:
+        return {"code": "PAGE_NOT_FOUND", "msg": "Solution not found."}, 404
+    if not solution.editable_for(user):
+        return {"code": "NO_ACCESS", "msg": "No access to delete the solution."}, 403
+
+    data = request.get_json(silent=True) or {}
+    confirm_title = str(data.get("title") or "").strip()
+    if not confirm_title:
+        return {"code": "INVALID_INPUT", "msg": "Empty solution title."}, 400
+    if confirm_title != solution.title:
+        return {
+            "code": "INVALID_INPUT",
+            "msg": "Solution title confirmation mismatch.",
+        }, 400
+
+    sol_ident = solution.get_post_ident()
+    delete_for_owner(OWNER_SOLUTION, sol_ident, commit=False)
+    for comment in solution.get_toplevel_comments():
+        for reply in comment.get_all_replies():
+            delete_for_owner("comment", str(reply.cmtid), commit=False)
+        delete_for_owner("comment", str(comment.cmtid), commit=False)
+
+    clear_comments(solution)
+    db.session.delete(solution)
+    db.session.commit()
+    return {"msg": "Solution deleted."}

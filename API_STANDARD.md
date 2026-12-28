@@ -386,49 +386,49 @@
 - `EDIT_FAILED`：标题或内容为空字符串；
 - `data`：题解详情。
 
+#### `DELETE /api/probs/collections/<probno>/solutions/<solno>`
+
+调用时必须携带登录态。仅作者或管理员可删除。
+
+请求体：
+
+- `title`：须与该题解标题完全一致，用于二次确认。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：题解不存在；
+- `NO_ACCESS`：无权删除；
+- `INVALID_INPUT`：未提供标题或标题不一致。
+
 ### 图片
 
-图片以独立资产（UUID）存储：二进制在本地目录（`IMAGE_STORAGE_ROOT`），数据库仅存元数据。编辑器先创建 draft session 上传，正文提交时携带 `draftSessionId` 绑定到题目 / 题解 / 文章 / 评论（含私信消息行）。Markdown 中使用绝对路径 `/api/images/<uuid>`。
-
-运维：`flask --app app images-gc` 清理过期未绑定草稿；`flask --app app db upgrade` 应用数据库迁移。
+图片以独立资产（UUID）存储：二进制在磁盘，库中仅元数据。编辑器通过 draft session 上传，正文提交时带 `draftSessionId` 绑定。Markdown 使用 `/api/images/<uuid>`。
 
 #### `POST /api/images/drafts`
 
-调用时必须携带登录态。可选 body：`purpose`、`intendedOwnerType`、`intendedOwnerId`。
-
-返回值：`data` 含 `draftSessionId`、`expiresAt` 等。
+可选 `purpose`、`intendedOwnerType`、`intendedOwnerId`。返回 `draftSessionId`、`expiresAt`。
 
 #### `DELETE /api/images/drafts/<sessionId>`
 
-放弃草稿：删除会话内未绑定图片文件与元数据。
+放弃草稿并删除未绑定图片。
 
 #### `POST /api/images/drafts/<sessionId>/files`
 
-`multipart/form-data`，字段 `images`。返回 `data.images[]`：`id`、`url`、`originalName`、`size`、`mimeType`、`uploader`。
+`multipart` 字段 `images`。返回资产列表（含绝对 `url`）。
 
 #### `POST /api/images/drafts/<sessionId>/commit`
 
-body：`ownerType`（`problem`|`solution`|`article`|`comment`）、`ownerId`、可选 `markdown`。按正文引用绑定；未引用的 pending 删除。
+`ownerType` + `ownerId` + 可选 `markdown`，按引用绑定。
 
 #### `GET /api/images/?ownerType=&ownerId=`
 
-管理列表（作者 / 管理员）。`data.images` 为新资产项。
+管理列表。
 
-#### `GET /api/images/<imageId>`
+#### `GET|PUT|DELETE /api/images/<imageId>`
 
-返回图片二进制。未绑定（草稿）：凭 UUID 可读（供编辑器 `<img>` 预览，无需 Authorization）；已绑定：跟随归属内容可见性。支持 ETag。
+读图 / 换图 / 删除。
 
-#### `PUT /api/images/<imageId>`
-
-替换文件内容，保留 UUID / URL。
-
-#### `DELETE /api/images/<imageId>`
-
-删除元数据与文件。
-
-#### 内容接口协作
-
-创建 / 更新题目、题解、评论时可传 `draftSessionId`；服务端解析正文中的 `/api/images/<uuid>` 并绑定。失败返回 `IMAGE_BIND_FAILED`。
+题目、题解、评论的创建与更新可传 `draftSessionId`。
 
 ### 讨论区
 
