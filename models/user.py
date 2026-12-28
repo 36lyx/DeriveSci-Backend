@@ -213,8 +213,9 @@ class User(db.Model):
         self.cmtlastvisit = _utcnow()
         db.session.commit()
 
-    def chat_to(self, uid, msg):
+    def chat_to(self, uid, msg, draft_session_id=None):
         from .comment import Comment
+        from services.image_bind import OWNER_COMMENT, bind_content_images
 
         content = str(msg).strip() if msg is not None else ""
         if not content:
@@ -236,6 +237,16 @@ class User(db.Model):
         )
         db.session.add(message)
         db.session.commit()
+
+        ok, bind_err = bind_content_images(
+            owner_type=OWNER_COMMENT,
+            owner_id=str(message.cmtid),
+            markdown=message.content,
+            draft_session_id=draft_session_id,
+            user=self,
+        )
+        if not ok:
+            return False, bind_err or "Image bind failed."
         return True, message
 
     def all_chats(self, from_time=None):

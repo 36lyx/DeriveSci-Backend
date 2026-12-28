@@ -17,7 +17,13 @@ from sqlalchemy.orm import joinedload, subqueryload
 import json
 
 from anschecker import serialize_check_result
-from models import Image, Prob, ProbSolution, Submission, Tag, clear_comments, db
+from models import Prob, ProbSolution, Submission, Tag, clear_comments, db
+from services.image_bind import (
+    OWNER_PROBLEM,
+    OWNER_SOLUTION,
+    bind_content_images,
+    delete_for_owner,
+)
 from utils import login_required, optional_login
 
 probs_bp = Blueprint("probs", __name__, url_prefix="/api/probs")
@@ -92,6 +98,18 @@ def probs_create(user: User):
     status, result = Prob.create(**kwargs)
     if not status:
         return {"code": "CREATE_FAILED", "msg": str(result)}, 400
+
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    ok, bind_err = bind_content_images(
+        owner_type=OWNER_PROBLEM,
+        owner_id=result.probno,
+        markdown=result.statement,
+        draft_session_id=draft_session_id,
+        user=user,
+    )
+    if not ok:
+        return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+
     return {"data": result.to_dict(user)}
 
 
@@ -192,6 +210,20 @@ def probs_edit(user: User, probno: str):
     )
     if not status:
         return {"code": "EDIT_FAILED", "msg": str(result)}, 400
+
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    # Re-sync image bindings whenever statement or a draft session is present.
+    if statement is not None or draft_session_id:
+        ok, bind_err = bind_content_images(
+            owner_type=OWNER_PROBLEM,
+            owner_id=result.probno,
+            markdown=result.statement,
+            draft_session_id=draft_session_id,
+            user=user,
+        )
+        if not ok:
+            return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+
     return {"data": result.to_dict(user)}
 
 
@@ -214,12 +246,21 @@ def probs_delete(user: User, probno: str):
             "msg": "Problem number confirmation mismatch.",
         }, 400
 
-    # Clear images for the problem and its solutions (no FK cascade on images).
-    for image in Image.for_post(0, prob.probno):
-        db.session.delete(image)
+    delete_for_owner(OWNER_PROBLEM, prob.probno, commit=False)
+
     for solution in list(prob.solutions):
-        for image in Image.for_post(1, solution.get_post_ident()):
-            db.session.delete(image)
+        sol_ident = solution.get_post_ident()
+        delete_for_owner(OWNER_SOLUTION, sol_ident, commit=False)
+        # Comments on the solution: assets bound to comment ids.
+        for comment in solution.get_toplevel_comments():
+            for reply in comment.get_all_replies():
+                delete_for_owner("comment", str(reply.cmtid), commit=False)
+            delete_for_owner("comment", str(comment.cmtid), commit=False)
+
+    for comment in prob.get_toplevel_comments():
+        for reply in comment.get_all_replies():
+            delete_for_owner("comment", str(reply.cmtid), commit=False)
+        delete_for_owner("comment", str(comment.cmtid), commit=False)
 
     prob.tags.clear()
     clear_comments(prob)
@@ -368,6 +409,18 @@ def solutions_create(user: User, probno: str):
     status, result = ProbSolution.create(user, prob.probno, title, content)
     if not status:
         return {"code": "CREATE_FAILED", "msg": str(result)}, 400
+
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    ok, bind_err = bind_content_images(
+        owner_type=OWNER_SOLUTION,
+        owner_id=result.get_post_ident(),
+        markdown=result.content,
+        draft_session_id=draft_session_id,
+        user=user,
+    )
+    if not ok:
+        return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+
     return {"data": result.to_dict()}
 
 
@@ -408,4 +461,17 @@ def solutions_edit(user: User, probno: str, solno: int):
     status, result = solution.edit(title, content)
     if not status:
         return {"code": "EDIT_FAILED", "msg": str(result)}, 400
+
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    if content is not None or draft_session_id:
+        ok, bind_err = bind_content_images(
+            owner_type=OWNER_SOLUTION,
+            owner_id=result.get_post_ident(),
+            markdown=result.content,
+            draft_session_id=draft_session_id,
+            user=user,
+        )
+        if not ok:
+            return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+
     return {"data": result.to_dict()}

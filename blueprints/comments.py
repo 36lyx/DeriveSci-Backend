@@ -16,6 +16,7 @@ from flask import Blueprint, request
 from sqlalchemy.orm import joinedload
 
 from models import Comment, db, get_post
+from services.image_bind import OWNER_COMMENT, bind_content_images, delete_for_owner
 from utils import login_required, optional_login
 
 comments_bp = Blueprint("comments", __name__, url_prefix="/api/comments")
@@ -112,6 +113,17 @@ def comments_create(user: User):
     db.session.add(comment)
     db.session.commit()
 
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    ok, bind_err = bind_content_images(
+        owner_type=OWNER_COMMENT,
+        owner_id=str(comment.cmtid),
+        markdown=comment.content,
+        draft_session_id=draft_session_id,
+        user=user,
+    )
+    if not ok:
+        return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+
     # Reload relationships for serialization.
     comment = Comment.query.options(
         joinedload(Comment.user),
@@ -135,6 +147,10 @@ def comments_delete(user: User, cmtid: int):
         return {"code": "PAGE_NOT_FOUND", "msg": "Comment not found."}, 404
     if not comment.editable_for(user):
         return {"code": "NO_ACCESS", "msg": "No access to delete the comment."}, 403
+
+    for reply in comment.get_all_replies():
+        delete_for_owner(OWNER_COMMENT, str(reply.cmtid), commit=False)
+    delete_for_owner(OWNER_COMMENT, str(comment.cmtid), commit=False)
 
     db.session.delete(comment)
     db.session.commit()

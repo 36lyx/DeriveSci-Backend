@@ -388,56 +388,47 @@
 
 ### 图片
 
-#### `GET /api/images/<post_type>/<post_ident>/`
+图片以独立资产（UUID）存储：二进制在本地目录（`IMAGE_STORAGE_ROOT`），数据库仅存元数据。编辑器先创建 draft session 上传，正文提交时携带 `draftSessionId` 绑定到题目 / 题解 / 文章 / 评论（含私信消息行）。Markdown 中使用绝对路径 `/api/images/<uuid>`。
 
-调用时必须携带登录态。仅帖子作者或管理员可访问（图片管理列表）。
+运维：`flask --app app images-gc` 清理过期未绑定草稿；`flask --app app db upgrade` 应用数据库迁移。
 
-返回值：
+#### `POST /api/images/drafts`
 
-- `PAGE_NOT_FOUND`：内容不存在；
-- `NO_ACCESS`：无权管理；
-- `data`
-  - `images: list`：每项含 `name`、`size`、`mimeType`、`url`、`uploader`（用户基本信息或 `null`）。
+调用时必须携带登录态。可选 body：`purpose`、`intendedOwnerType`、`intendedOwnerId`。
 
-#### `POST /api/images/<post_type>/<post_ident>/`
+返回值：`data` 含 `draftSessionId`、`expiresAt` 等。
 
-调用时必须携带登录态。请求为 `multipart/form-data`，字段 `images` 为图片文件（可多个）。
+#### `DELETE /api/images/drafts/<sessionId>`
 
-权限：对应内容存在时需可编辑；若 `post_type` 为 `0` 且题目尚不存在，允许为该编号预上传图片。
+放弃草稿：删除会话内未绑定图片文件与元数据。
 
-返回值：
+#### `POST /api/images/drafts/<sessionId>/files`
 
-- `INVALID_INPUT`：帖子标识为空；
-- `NO_ACCESS`：无权上传；
-- `UPLOAD_FAILED`：未提供文件、文件名为空、或文件名冲突；
-- `data`
-  - `images: list`：新上传项，每项含 `name`、`size`、`mimeType`、`url`、`uploader`。
+`multipart/form-data`，字段 `images`。返回 `data.images[]`：`id`、`url`、`originalName`、`size`、`mimeType`、`uploader`。
 
-#### `GET /api/images/<post_type>/<post_ident>/<imagename>`
+#### `POST /api/images/drafts/<sessionId>/commit`
 
-直接返回图片二进制内容。可选登录态；若对应帖子存在，需对当前用户可见。支持 `ETag` / `If-None-Match` 缓存。
+body：`ownerType`（`problem`|`solution`|`article`|`comment`）、`ownerId`、可选 `markdown`。按正文引用绑定；未引用的 pending 删除。
 
-返回值：
+#### `GET /api/images/?ownerType=&ownerId=`
 
-- `PAGE_NOT_FOUND`：图片不存在；
-- `NO_ACCESS`：无权查看对应帖子。
+管理列表（作者 / 管理员）。`data.images` 为新资产项。
 
-#### `PUT /api/images/<post_type>/<post_ident>/<imagename>`
+#### `GET /api/images/<imageId>`
 
-调用时必须携带登录态。仅帖子作者或管理员。`multipart/form-data`，字段 `image`（或 `imgfile`）。保持原文件名，仅替换内容。
+返回图片二进制。未绑定（草稿）：凭 UUID 可读（供编辑器 `<img>` 预览，无需 Authorization）；已绑定：跟随归属内容可见性。支持 ETag。
 
-返回值：
+#### `PUT /api/images/<imageId>`
 
-- `PAGE_NOT_FOUND` / `NO_ACCESS` / `INVALID_INPUT`；
-- `data.image`：更新后的图片项。
+替换文件内容，保留 UUID / URL。
 
-#### `DELETE /api/images/<post_type>/<post_ident>/<imagename>`
+#### `DELETE /api/images/<imageId>`
 
-调用时必须携带登录态。仅帖子作者或管理员。
+删除元数据与文件。
 
-返回值：
+#### 内容接口协作
 
-- `PAGE_NOT_FOUND` / `NO_ACCESS`。
+创建 / 更新题目、题解、评论时可传 `draftSessionId`；服务端解析正文中的 `/api/images/<uuid>` 并绑定。失败返回 `IMAGE_BIND_FAILED`。
 
 ### 讨论区
 

@@ -17,7 +17,7 @@ from .user import (
     VALID_GENDERS,
     User,
 )
-from .image import Image
+from .image import ImageAsset, ImageDraftSession
 from .problem import (
     prob_tag,
     tag_parent,
@@ -47,7 +47,8 @@ __all__ = [
     "datetime2iso",
     "VALID_GENDERS",
     "User",
-    "Image",
+    "ImageAsset",
+    "ImageDraftSession",
     "prob_tag",
     "tag_parent",
     "Prob",

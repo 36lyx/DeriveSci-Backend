@@ -31,6 +31,18 @@ def page_not_found(error):
     return {"code": "PAGE_NOT_FOUND", "msg": str(error)}, 404
 
 
+@app.cli.command("images-gc")
+def images_gc():
+    """Delete expired draft image assets and sessions."""
+    from services.image_bind import gc_expired_drafts
+
+    result = gc_expired_drafts()
+    print(
+        f"Removed {result['removedAssets']} assets, "
+        f"{result['removedSessions']} sessions."
+    )
+
+
 with app.app_context():
     db.create_all()
 
