@@ -12,10 +12,14 @@ Copyright (c) 2026 Louis Liu  All rights reserved.
 from __future__ import annotations
 
 import enum
+import logging
+import multiprocessing
 import re
 import threading
 from collections.abc import Sequence
-from typing import TypeAlias
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from typing import Any, TypeAlias
 
 import sympy as sp
 from sympy.core.basic import Basic
@@ -41,18 +45,30 @@ __all__ = [
 
 ParsedAnswer: TypeAlias = list[Basic | MatrixBase | str]
 
+# Flask / WSGI 在工作线程中跑请求；Math-Verify 的 SIGALRM 只能在主线程用。
+# 非主线程时改到子进程执行（子进程主线程可用 signal），并复用进程池。
+_POOL: ProcessPoolExecutor | None = None
+_POOL_LOCK = threading.Lock()
+
+
+class _SuppressMathVerifyTimeoutWarning(logging.Filter):
+    """我们已在非主线程用子进程接管超时；屏蔽 Math-Verify 的提示性 warning。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "Timeout is disabled" not in record.getMessage()
+
+
+for _mv_logger_name in ("math_verify.parser", "math_verify.grader"):
+    logging.getLogger(_mv_logger_name).addFilter(_SuppressMathVerifyTimeoutWarning())
+
 
 def _signal_timeout_supported() -> bool:
-    """Math-Verify 用 SIGALRM 做超时，仅主线程可靠。
-
-    Flask / WSGI 默认在工作线程中处理请求；在非主线程上传 timeout
-    会导致 ``verify`` 静默失败（返回 False），从而把正确的答案判成错误。
-    """
+    """Math-Verify 用 SIGALRM 做超时，仅主线程可靠。"""
     return threading.current_thread() is threading.main_thread()
 
 
-def _effective_timeout(timeout: int | float | None) -> int | None:
-    """返回可安全传给 Math-Verify 的超时秒数；无法使用 signal 时为 None。"""
+def _coerce_timeout_seconds(timeout: int | float | None) -> int | None:
+    """规范化超时秒数；``None`` / ``<=0`` 表示不限制。"""
     if timeout is None:
         return None
     try:
@@ -61,9 +77,72 @@ def _effective_timeout(timeout: int | float | None) -> int | None:
         return None
     if value <= 0:
         return None
-    if not _signal_timeout_supported():
-        return None
     return max(1, int(value))
+
+
+def _process_pool() -> ProcessPoolExecutor:
+    global _POOL
+    with _POOL_LOCK:
+        if _POOL is None:
+            ctx = multiprocessing.get_context("spawn")
+            _POOL = ProcessPoolExecutor(max_workers=2, mp_context=ctx)
+        return _POOL
+
+
+def _mv_parse_job(text: str, parsing_timeout: int) -> ParsedAnswer:
+    """子进程入口：在全新主线程里跑 Math-Verify parse（可用 SIGALRM）。"""
+    return mv_parse(
+        text,
+        parsing_timeout=parsing_timeout,
+        fallback_mode="first_match",
+        extraction_mode="any_match",
+        raise_on_error=False,
+    )
+
+
+def _mv_verify_job(
+    gold: ParsedAnswer,
+    pred: ParsedAnswer,
+    float_rounding: int,
+    numeric_precision: int,
+    strict: bool,
+    timeout_seconds: int,
+) -> bool:
+    """子进程入口：在全新主线程里跑 Math-Verify verify。"""
+    return bool(
+        mv_verify(
+            gold,
+            pred,
+            float_rounding=float_rounding,
+            numeric_precision=numeric_precision,
+            strict=strict,
+            timeout_seconds=timeout_seconds,
+            raise_on_error=False,
+        )
+    )
+
+
+def _run_in_process(fn: Any, timeout_seconds: int, *args: Any) -> Any:
+    """在子进程中执行 ``fn``，``timeout_seconds`` 内未完成则抛 ``TimeoutException``。"""
+    try:
+        future = _process_pool().submit(fn, *args)
+        # 外层略放宽，让子进程内 signal 先触发
+        return future.result(timeout=timeout_seconds + 1)
+    except FuturesTimeoutError as exc:
+        raise TimeoutException("Operation timed out!") from exc
+    except TimeoutException:
+        raise
+    except Exception:
+        # 进程池损坏时重建一次
+        global _POOL
+        with _POOL_LOCK:
+            if _POOL is not None:
+                try:
+                    _POOL.shutdown(wait=False, cancel_futures=True)
+                except Exception:
+                    pass
+                _POOL = None
+        raise
 
 
 # 积分常数常见写法：C, c, C1, c_1, C_2, ...
@@ -468,17 +547,75 @@ def _latex_wrap_candidates(text: str) -> list[str]:
 def _parse_with_math_verify(
     text: str, *, parsing_timeout: int | None
 ) -> ParsedAnswer:
-    # math_verify: None/<=0 disables signal timeout (required off the main thread).
-    kwargs: dict = {
-        "fallback_mode": "first_match",
-        "extraction_mode": "any_match",
-        "raise_on_error": False,
-    }
-    if parsing_timeout is not None and parsing_timeout > 0:
-        kwargs["parsing_timeout"] = parsing_timeout
-    else:
-        kwargs["parsing_timeout"] = 0
-    return mv_parse(text, **kwargs)
+    """调用 Math-Verify ``parse``；非主线程且需要超时时走子进程。"""
+    seconds = _coerce_timeout_seconds(parsing_timeout)
+    if seconds is None:
+        # 不限制：直接禁用 Math-Verify 内部 timeout（会打一次 warning，属预期）
+        return mv_parse(
+            text,
+            parsing_timeout=0,
+            fallback_mode="first_match",
+            extraction_mode="any_match",
+            raise_on_error=False,
+        )
+    if _signal_timeout_supported():
+        return mv_parse(
+            text,
+            parsing_timeout=seconds,
+            fallback_mode="first_match",
+            extraction_mode="any_match",
+            raise_on_error=False,
+        )
+    return _run_in_process(_mv_parse_job, seconds, text, seconds)
+
+
+def _verify_with_math_verify(
+    gold: ParsedAnswer,
+    pred: ParsedAnswer,
+    *,
+    float_rounding: int,
+    numeric_precision: int,
+    strict: bool,
+    timeout_seconds: int | None,
+) -> bool:
+    """调用 Math-Verify ``verify``；非主线程且需要超时时走子进程。"""
+    seconds = _coerce_timeout_seconds(timeout_seconds)
+    if seconds is None:
+        return bool(
+            mv_verify(
+                gold,
+                pred,
+                float_rounding=float_rounding,
+                numeric_precision=numeric_precision,
+                strict=strict,
+                timeout_seconds=None,
+                raise_on_error=False,
+            )
+        )
+    if _signal_timeout_supported():
+        return bool(
+            mv_verify(
+                gold,
+                pred,
+                float_rounding=float_rounding,
+                numeric_precision=numeric_precision,
+                strict=strict,
+                timeout_seconds=seconds,
+                raise_on_error=False,
+            )
+        )
+    return bool(
+        _run_in_process(
+            _mv_verify_job,
+            seconds,
+            gold,
+            pred,
+            float_rounding,
+            numeric_precision,
+            strict,
+            seconds,
+        )
+    )
 
 
 def _coerce_sympy_value(expr: object) -> Basic | MatrixBase | None:
@@ -589,7 +726,7 @@ def parse_answer(
         if isinstance(imag_variables, frozenset)
         else _normalize_name_set(imag_variables)
     )
-    parsing_timeout = _effective_timeout(timeout)
+    parsing_timeout = _coerce_timeout_seconds(timeout)
     fenced = _has_math_fence(plain)
     sympy_plain = not fenced and _looks_like_sympy_plain(plain)
 
@@ -837,20 +974,14 @@ def is_equivalent(
         except Exception:
             return False
 
-    # SIGALRM timeouts only work on the main thread (see _effective_timeout).
-    verify_timeout = _effective_timeout(timeout)
-
     try:
-        return bool(
-            mv_verify(
-                gold_parsed,
-                pred_parsed,
-                float_rounding=float_rounding,
-                numeric_precision=numeric_precision,
-                strict=strict,
-                timeout_seconds=verify_timeout,
-                raise_on_error=False,
-            )
+        return _verify_with_math_verify(
+            gold_parsed,
+            pred_parsed,
+            float_rounding=float_rounding,
+            numeric_precision=numeric_precision,
+            strict=strict,
+            timeout_seconds=timeout,
         )
     except TimeoutException:
         return False
