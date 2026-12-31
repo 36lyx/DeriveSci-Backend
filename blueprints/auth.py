@@ -21,6 +21,7 @@ from flask_jwt_extended import (
     unset_jwt_cookies,
 )
 
+from blueprints.users import home_payload
 from models import db, User
 from utils import (
     create_tokens,
@@ -153,6 +154,13 @@ def auth_unregister(user: User):
 @login_required
 def auth_me(user: User):
     return {"data": user.to_dict()}
+
+
+@auth_bp.get("/home")
+@login_required
+def auth_home(user: User):
+    """当前用户主页。可见性与 GET /api/users/<uid> 相同，访问者即本人。"""
+    return {"data": home_payload(user, user)}
 
 
 @auth_bp.get("/avatar/<int:uid>")

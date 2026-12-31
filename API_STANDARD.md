@@ -157,6 +157,27 @@
 - `INVALID_CREDENTIALS`：密码不正确；
 - `UNREGISTER_FAILED`：注销失败。
 
+#### `GET /api/auth/home`
+
+调用时必须携带登录态。返回当前用户主页数据。
+
+返回值：
+
+- `data`
+  - `user`：用户基本信息；
+  - `passedProbNos: list`：得分 100 的题目编号；
+  - `uploadedProbs: list`：该用户上传且对当前用户可见的题目列表项（待审/拒绝仅作者与管理员可见，由 `Prob.viewable_for` 决定）；
+  - `uploadedSolutions: list`：该用户上传且可见的题解列表项。
+
+#### `GET /api/users/<uid>`
+
+调用时可选携带登录态。
+
+返回值：
+
+- `PAGE_NOT_FOUND`：用户不存在；
+- `data`：与 `GET /api/auth/home` 相同。`passedProbNos`、`uploadedProbs`、`uploadedSolutions` 均按**当前访问者**的可见性过滤（`Prob.viewable_for` / `ProbSolution.viewable_for`）。待审或已拒绝的题目及其题解，仅题目作者、题解作者或管理员可见。
+
 ### 题集
 
 #### `GET /api/probs/collections/`
