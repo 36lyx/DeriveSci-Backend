@@ -43,7 +43,7 @@ def _is_uuid(value: str) -> bool:
 
 
 def _owner_post(owner_type: str, owner_id: str):
-    """Map new owner_type to legacy get_post for permission checks."""
+    """Map owner_type to the owning model for permission checks."""
     if owner_type == "problem":
         return get_post(0, owner_id)
     if owner_type == "solution":
@@ -54,6 +54,10 @@ def _owner_post(owner_type: str, owner_id: str):
         from models import Comment
 
         return Comment.get(owner_id)
+    if owner_type == "message":
+        from models import PrivateMessage
+
+        return PrivateMessage.get(owner_id)
     if owner_type in ("user", "avatar"):
         from models import User
 
@@ -70,6 +74,10 @@ def _asset_viewable(user: User | None, asset: ImageAsset) -> bool:
     # (UUIDv4); TTL / abandon still reclaim storage.
     if asset.is_pending:
         return True
+    # Private-message images: same capability-URL model. Markdown <img> cannot
+    # send Bearer tokens; participants already received the URL in the thread.
+    if asset.owner_type == "message":
+        return True
     owner = _owner_post(asset.owner_type, asset.owner_id)
     if owner is None:
         # Orphan bound row: allow uploader/admin
@@ -83,14 +91,6 @@ def _asset_viewable(user: User | None, asset: ImageAsset) -> bool:
         post = owner.get_post() if hasattr(owner, "get_post") else None
         if post is not None and hasattr(post, "viewable_for"):
             return bool(post.viewable_for(user))
-        # Private message (post_type=2): participants only
-        if getattr(owner, "post_type", None) == 2:
-            if user is None:
-                return False
-            return user.isadmin or user.uid in (
-                owner.uid,
-                int(owner.post_ident) if str(owner.post_ident).isdigit() else -1,
-            )
     return False
 
 

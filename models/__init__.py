@@ -29,12 +29,15 @@ from .problem import (
 )
 from .article import Article
 from .comment import (
-    user_chat,
-    get_chatlastvisit,
-    update_chatlastvisit,
     Comment,
     clear_comments,
     get_post,
+)
+from .message import (
+    DmLastVisit,
+    PrivateMessage,
+    get_dm_last_visit,
+    update_dm_last_visit,
 )
 
 __all__ = [
@@ -57,10 +60,11 @@ __all__ = [
     "Tag",
     "normalize_answer",
     "Article",
-    "user_chat",
-    "get_chatlastvisit",
-    "update_chatlastvisit",
     "Comment",
     "clear_comments",
     "get_post",
+    "DmLastVisit",
+    "PrivateMessage",
+    "get_dm_last_visit",
+    "update_dm_last_visit",
 ]

@@ -19,6 +19,7 @@ OWNER_PROBLEM = "problem"
 OWNER_SOLUTION = "solution"
 OWNER_ARTICLE = "article"
 OWNER_COMMENT = "comment"
+OWNER_MESSAGE = "message"
 OWNER_USER = "user"
 OWNER_AVATAR = "avatar"
 
@@ -28,6 +29,7 @@ VALID_OWNER_TYPES = frozenset(
         OWNER_SOLUTION,
         OWNER_ARTICLE,
         OWNER_COMMENT,
+        OWNER_MESSAGE,
         OWNER_USER,
         OWNER_AVATAR,
     }

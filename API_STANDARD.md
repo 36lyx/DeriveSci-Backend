@@ -499,3 +499,73 @@
 返回值：
 
 - `PAGE_NOT_FOUND` / `NO_ACCESS`。
+
+### 私信
+
+私信正文为 Markdown；图片走统一 draft session，提交时传 `draftSessionId`，绑定 `ownerType=message`。客户端手动刷新会话，不轮询。
+
+#### 私信消息项
+
+字段：
+
+- `msgId: int`
+- `content`
+- `createdAt`
+- `fromMe: bool`
+- `sender`（用户基本信息或 `null`）
+- `receiver`（用户基本信息或 `null`）
+- `canDelete: bool`
+
+#### `GET /api/messages/`
+
+调用时必须携带登录态。返回当前用户的会话列表（按最近消息时间倒序）。
+
+返回值：
+
+- `data.conversations: list`：每项含
+  - `peer`：对方用户基本信息；
+  - `lastMessage`：`msgId`、`content`（预览截断）、`createdAt`、`fromMe: bool`；
+  - `unreadCount: int`。
+
+#### `GET /api/messages/unread-count`
+
+调用时必须携带登录态。
+
+返回值：
+
+- `data.unreadCount: int`：未读私信总数。
+
+#### `GET /api/messages/<uid>`
+
+调用时必须携带登录态。返回与用户 `uid` 的全部私信（时间升序），并将该会话标为已读。
+
+返回值：
+
+- `INVALID_INPUT`：与自己对话；
+- `PAGE_NOT_FOUND`：对方不存在；
+- `data.peer`：对方用户基本信息；
+- `data.messages: list`：私信消息项列表。
+
+#### `POST /api/messages/<uid>`
+
+调用时必须携带登录态。向用户 `uid` 发送一条私信。
+
+请求体：
+
+- `content`：Markdown 正文；
+- `draftSessionId`（可选）：正文中图片的草稿会话。
+
+返回值：
+
+- `INVALID_INPUT`：空内容或发给自己；
+- `PAGE_NOT_FOUND`：对方不存在；
+- `IMAGE_BIND_FAILED`：图片绑定失败（消息不会保留）；
+- `data.message`：私信消息项。
+
+#### `DELETE /api/messages/items/<msgId>`
+
+调用时必须携带登录态。仅发送者或管理员可删，且须在发送后 3 分钟内。`canDelete` 字段反映同一规则。
+
+返回值：
+
+- `PAGE_NOT_FOUND` / `NO_ACCESS`。

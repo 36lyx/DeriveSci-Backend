@@ -31,7 +31,15 @@ __all__ = [
     "ImageAsset",
 ]
 
-OWNER_TYPES = ("problem", "solution", "article", "comment", "user", "avatar")
+OWNER_TYPES = (
+    "problem",
+    "solution",
+    "article",
+    "comment",
+    "message",
+    "user",
+    "avatar",
+)
 
 
 def _new_uuid() -> str:

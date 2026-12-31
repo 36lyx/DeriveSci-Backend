@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from .base import db
+from .base import db, _utcnow
 
 __all__ = [
     "VALID_GENDERS",
@@ -221,97 +221,6 @@ class User(db.Model):
         self.cmtlastvisit = _utcnow()
         db.session.commit()
 
-    def chat_to(self, uid, msg, draft_session_id=None):
-        from .comment import Comment
-        from services.image_bind import OWNER_COMMENT, bind_content_images
-
-        content = str(msg).strip() if msg is not None else ""
-        if not content:
-            return False, "Empty message."
-        try:
-            target_uid = int(uid)
-        except (TypeError, ValueError):
-            return False, "Invalid user id."
-        if target_uid == self.uid:
-            return False, "Cannot chat with yourself."
-        if User.get_by(target_uid) is None:
-            return False, "User not found."
-
-        message = Comment(
-            user=self,
-            content=content,
-            post_type=2,
-            post_ident=str(target_uid),
-        )
-        db.session.add(message)
-        db.session.commit()
-
-        ok, bind_err = bind_content_images(
-            owner_type=OWNER_COMMENT,
-            owner_id=str(message.cmtid),
-            markdown=message.content,
-            draft_session_id=draft_session_id,
-            user=self,
-        )
-        if not ok:
-            return False, bind_err or "Image bind failed."
-        return True, message
-
-    def all_chats(self, from_time=None):
-        from .comment import Comment, get_chatlastvisit
-
-        if from_time is None:
-            from_time = datetime.datetime.min
-        chats_list = (
-            Comment.query.filter(
-                Comment.post_type == 2,
-                Comment.timestamp > from_time,
-                (Comment.uid == self.uid) | (Comment.post_ident == str(self.uid)),
-            )
-            .order_by(Comment.timestamp.asc())
-            .all()
-        )
-        chats, lastvisits = {}, {}
-        for chatmsg in chats_list:
-            other, othersend = chatmsg.uid, True
-            if other == self.uid:
-                other, othersend = int(chatmsg.post_ident), False
-            if other not in chats:
-                chats[other] = {"unread": 0, "messages": []}
-            chats[other]["messages"].append(
-                {
-                    "content": chatmsg.content,
-                    "othersend": othersend,
-                    "timestamp": chatmsg.timestamp.isoformat(),
-                }
-            )
-            if other not in lastvisits:
-                lastvisits[other] = max(
-                    get_chatlastvisit(self.uid, other).lastvisit, from_time
-                )
-            chats[other]["unread"] += (
-                othersend and lastvisits[other] < chatmsg.timestamp
-            )
-        return chats
-
-    def unread_chats_num(self):
-        from .comment import Comment, get_chatlastvisit
-
-        chats_list = (
-            Comment.query.filter(
-                Comment.post_type == 2, Comment.post_ident == str(self.uid)
-            )
-            .order_by(Comment.timestamp.asc())
-            .all()
-        )
-        unread_num, lastvisits = 0, {}
-        for chatmsg in chats_list:
-            other = chatmsg.uid
-            if other not in lastvisits:
-                lastvisits[other] = get_chatlastvisit(self.uid, other).lastvisit
-            unread_num += lastvisits[other] < chatmsg.timestamp
-        return unread_num
-
     def set_avatar_file(self, avatarfile):
         """把头像写入 image_storage，并替换当前头像资产。不提交事务。"""
         from services.image_bind import OWNER_AVATAR, delete_asset
@@ -347,9 +256,30 @@ class User(db.Model):
         }
 
     def unregister(self):
-        from services.image_bind import OWNER_AVATAR, OWNER_USER, delete_for_owner
+        from sqlalchemy import or_
+
+        from services.image_bind import (
+            OWNER_AVATAR,
+            OWNER_MESSAGE,
+            OWNER_USER,
+            delete_for_owner,
+        )
+
+        from .message import PrivateMessage
 
         uid = str(self.uid)
+        # Clear images on every message this user participates in, then drop
+        # those rows (receiver_uid cascade would otherwise leave orphan assets).
+        involved = PrivateMessage.query.filter(
+            or_(
+                PrivateMessage.sender_uid == self.uid,
+                PrivateMessage.receiver_uid == self.uid,
+            )
+        ).all()
+        for msg in involved:
+            delete_for_owner(OWNER_MESSAGE, str(msg.msg_id), commit=False)
+            db.session.delete(msg)
+
         self.avatar_id = None
         db.session.flush()
         delete_for_owner(OWNER_AVATAR, uid, commit=False)

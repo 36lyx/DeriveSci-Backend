@@ -1,81 +1,18 @@
 """DeriveSci-Backend/models/comment.py
 Copyright (c) 2026 Louis Liu  All rights reserved.
 
-评论、私信与聊天最近访问记录。
+帖子评论模型。
 """
 
 from __future__ import annotations
 
-import datetime
-
-from .base import db, csv2list, _utcnow, datetime2iso
+from .base import db, csv2list, datetime2iso
 
 __all__ = [
-    "user_chat",
-    "get_chatlastvisit",
-    "update_chatlastvisit",
     "Comment",
     "clear_comments",
     "get_post",
 ]
-
-
-user_chat = db.Table(
-    "user_chats",
-    db.Column(
-        "uid_receiver",
-        db.Integer,
-        db.ForeignKey("users.uid", ondelete="cascade"),
-        primary_key=True,
-    ),
-    db.Column(
-        "uid_sender",
-        db.Integer,
-        db.ForeignKey("users.uid", ondelete="cascade"),
-        primary_key=True,
-    ),
-    db.Column(
-        "lastvisit",
-        db.DateTime,
-        default=datetime.datetime(1000, 1, 1).replace(tzinfo=datetime.UTC),
-        server_default=db.text("'1000-01-01 00:00:00'"),
-    ),
-)
-
-
-def get_chatlastvisit(uid_receiver, uid_sender):
-    result = db.session.execute(
-        user_chat.select().where(
-            user_chat.c.uid_receiver == uid_receiver,
-            user_chat.c.uid_sender == uid_sender,
-        )
-    ).first()
-    if result is None:
-        db.session.execute(
-            user_chat.insert().values(uid_receiver=uid_receiver, uid_sender=uid_sender)
-        )
-        result = db.session.execute(
-            user_chat.select().where(
-                user_chat.c.uid_receiver == uid_receiver,
-                user_chat.c.uid_sender == uid_sender,
-            )
-        ).first()
-        db.session.commit()
-    return result
-
-
-def update_chatlastvisit(uid_receiver, uid_sender):
-    # get_chatlastvisit 在缺失时会插入默认行，此处只需更新 lastvisit。
-    get_chatlastvisit(uid_receiver, uid_sender)
-    db.session.execute(
-        user_chat.update()
-        .where(
-            user_chat.c.uid_receiver == uid_receiver,
-            user_chat.c.uid_sender == uid_sender,
-        )
-        .values(lastvisit=_utcnow())
-    )
-    db.session.commit()
 
 
 class Comment(db.Model):
@@ -93,7 +30,6 @@ class Comment(db.Model):
     )
     # 帖子类型为0，帖子为题目，标识符为题目编号
     # 帖子类型为1，帖子为题解，标识符为CSV格式的题目编号与题解编号的组合
-    # 帖子类型为2，帖子为私信，标识符为信息接收用户ID，不使用replyto、replies字段
     # 帖子类型为3，帖子为专栏，标识符为专栏ID
     post_type = db.Column(db.Integer, nullable=False)  # 帖子类型
     post_ident = db.Column(db.String(64), nullable=False)  # 帖子标识符
