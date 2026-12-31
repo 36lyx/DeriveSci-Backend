@@ -31,7 +31,7 @@ __all__ = [
     "ImageAsset",
 ]
 
-OWNER_TYPES = ("problem", "solution", "article", "comment")
+OWNER_TYPES = ("problem", "solution", "article", "comment", "user", "avatar")
 
 
 def _new_uuid() -> str:
@@ -162,7 +162,11 @@ class ImageAsset(db.Model):
     owner_id = db.Column(db.String(64), index=True)
     expires_at = db.Column(db.DateTime, index=True)
 
-    uploader = db.relationship("User", backref="uploaded_image_assets")
+    uploader = db.relationship(
+        "User",
+        foreign_keys=[uploader_uid],
+        backref="uploaded_image_assets",
+    )
     draft_session = db.relationship("ImageDraftSession", back_populates="assets")
 
     __table_args__ = (db.Index("ix_image_assets_owner", "owner_type", "owner_id"),)
@@ -210,7 +214,7 @@ class ImageAsset(db.Model):
         )
 
     @classmethod
-    def create_from_upload(cls, user, draft_session: ImageDraftSession, imgfile):
+    def _read_upload(cls, imgfile):
         from services import image_storage
 
         filename = str(getattr(imgfile, "filename", "") or "").strip()
@@ -228,7 +232,6 @@ class ImageAsset(db.Model):
         mime = getattr(imgfile, "mimetype", None) or None
         if not mime or mime == "application/octet-stream":
             mime = mimetypes.guess_type(filename)[0]
-        # Some browsers send text/xml or text/plain for SVG; normalize by extension.
         if filename.lower().endswith(".svg"):
             mime = "image/svg+xml"
         allowed = current_app.config.get("IMAGE_ALLOWED_MIMES") or frozenset()
@@ -239,16 +242,28 @@ class ImageAsset(db.Model):
         now = _utc_naive_now()
         ext = _guess_ext(filename, mime)
         storage_key = f"{now.year:04d}/{now.month:02d}/{image_id}{ext}"
-
         image_storage.put(storage_key, data)
+        return {
+            "id": image_id,
+            "filename": filename[:128],
+            "mime": mime,
+            "size": len(data),
+            "storage_key": storage_key,
+        }, None
+
+    @classmethod
+    def create_from_upload(cls, user, draft_session: ImageDraftSession, imgfile):
+        stored, err = cls._read_upload(imgfile)
+        if err:
+            return None, err
 
         asset = cls(
-            id=image_id,
+            id=stored["id"],
             uploader_uid=user.uid,
-            storage_key=storage_key,
-            original_name=filename[:128],
-            mime_type=mime,
-            size=len(data),
+            storage_key=stored["storage_key"],
+            original_name=stored["filename"],
+            mime_type=stored["mime"],
+            size=stored["size"],
             draft_session_id=draft_session.id,
             owner_type=None,
             owner_id=None,
@@ -258,4 +273,26 @@ class ImageAsset(db.Model):
         draft_session.touch_expiry()
         asset.expires_at = draft_session.expires_at
         db.session.commit()
+        return asset, None
+
+    @classmethod
+    def create_owned(cls, user, owner_type: str, owner_id: str, imgfile):
+        """把上传文件写入 image_storage，并立刻绑定到 owner。不提交事务。"""
+        if owner_type not in OWNER_TYPES:
+            return None, "Invalid owner type."
+        stored, err = cls._read_upload(imgfile)
+        if err:
+            return None, err
+        asset = cls(
+            id=stored["id"],
+            uploader_uid=user.uid if user is not None else None,
+            storage_key=stored["storage_key"],
+            original_name=stored["filename"],
+            mime_type=stored["mime"],
+            size=stored["size"],
+            owner_type=owner_type,
+            owner_id=str(owner_id),
+            expires_at=None,
+        )
+        db.session.add(asset)
         return asset, None

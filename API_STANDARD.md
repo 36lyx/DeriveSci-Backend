@@ -27,7 +27,7 @@
 - `isAdmin: bool`
 - `gender: int`
 - `introduction`
-- `avatar`（用户头像链接）
+- `avatar`（用户头像链接，指向 `/api/images/<id>`；文件在 image storage，不在 users 表）
 
 ### 题目列表项
 
@@ -156,6 +156,25 @@
 - `INVALID_INPUT`：未提供密码；
 - `INVALID_CREDENTIALS`：密码不正确；
 - `UNREGISTER_FAILED`：注销失败。
+
+#### `PUT /api/auth/profile`
+
+调用时必须携带登录态。请求可为 JSON，或 `multipart/form-data`（更换头像时）。
+
+请求体：
+
+- `userName`
+- `gender: int`（可选，`0` 或 `1`–`8`）
+- `introduction`（可选，用户简介）
+- `avatar`：图片文件（可选）
+- `currentPassword`、`password`、`passwordConfirmation`：修改密码时三者都要提供；不修改密码则省略。
+
+返回值：
+
+- `INVALID_INPUT`：用户名为空、未提供当前密码，或两次新密码不一致；
+- `INVALID_CREDENTIALS`：当前密码不正确；
+- `UPDATE_FAILED`：用户名已被使用；
+- `data.user`：更新后的用户基本信息。
 
 #### `GET /api/auth/home`
 

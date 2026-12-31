@@ -6,14 +6,9 @@ Copyright (c) 2026 Louis Liu  All rights reserved.
 
 from __future__ import annotations
 
-import datetime
-import mimetypes
-
-from flask import url_for
 from werkzeug.security import generate_password_hash, check_password_hash
-from sqlalchemy.dialects.mysql import MEDIUMBLOB
 
-from .base import db, _utcnow
+from .base import db
 
 __all__ = [
     "VALID_GENDERS",
@@ -47,15 +42,13 @@ class User(db.Model):
     gender = db.Column(db.Integer, default=0, server_default="0")
     password = db.Column(db.String(256), nullable=False)
     introduction = db.Column(db.Text)
-    avatar = db.Column(MEDIUMBLOB())
-    avmimetype = db.Column(db.String(64))
-    avlastmodified = db.Column(
-        db.DateTime,
-        default=db.func.utc_timestamp(),
-        server_default=db.func.utc_timestamp(),
-        onupdate=db.func.utc_timestamp(),
-        server_onupdate=db.func.utc_timestamp(),
+    # 头像二进制在 image_storage；这里只保存 image_assets.id。
+    avatar_id = db.Column(
+        db.String(36),
+        db.ForeignKey("image_assets.id", ondelete="SET NULL"),
+        nullable=True,
     )
+    avatar_asset = db.relationship("ImageAsset", foreign_keys=[avatar_id])
     submissions = db.relationship("Submission", backref="user", cascade="all, delete")
     uploadedprobs = db.relationship("Prob", backref="source")
     solutions = db.relationship("ProbSolution", backref="user")
@@ -68,6 +61,12 @@ class User(db.Model):
     )
     isadmin = db.Column(db.Boolean, default=False, server_default="0")
 
+    def viewable_for(self, user):
+        return True
+
+    def editable_for(self, user):
+        return user is not None and (user == self or user.isadmin)
+
     def verify_password(self, password):
         return (
             False
@@ -75,7 +74,15 @@ class User(db.Model):
             else check_password_hash(self.password, password)
         )
 
-    def edit_profile(self, name, password, password_confirmation, avatarfile, gender):
+    def edit_profile(
+        self,
+        name,
+        password,
+        password_confirmation,
+        avatarfile,
+        gender,
+        introduction=None,
+    ):
         if not name:
             return "Empty user name."
         if name != self.name:
@@ -97,14 +104,15 @@ class User(db.Model):
             self.password = generate_password_hash(password)
 
         if avatarfile is not None and getattr(avatarfile, "filename", None):
-            avatardata = avatarfile.read()
-            if avatardata:
-                self.avatar = avatardata
-                self.avmimetype = mimetypes.guess_type(avatarfile.filename)[0]
-                self.avlastmodified = _utcnow()
+            err = self.set_avatar_file(avatarfile)
+            if err:
+                db.session.rollback()
+                return err
 
         if gender_value != self.gender:
             self.gender = gender_value
+        if introduction is not None:
+            self.introduction = introduction
         db.session.commit()
         return None
 
@@ -304,12 +312,29 @@ class User(db.Model):
             unread_num += lastvisits[other] < chatmsg.timestamp
         return unread_num
 
-    def avatar_url(self, anchor=None, **kwargs):
-        return (
-            url_for("auth.avatar", uid=self.uid, _anchor=anchor, **kwargs)
-            if self.avatar
-            else "/favicon-inverted.svg"
+    def set_avatar_file(self, avatarfile):
+        """把头像写入 image_storage，并替换当前头像资产。不提交事务。"""
+        from services.image_bind import OWNER_AVATAR, delete_asset
+
+        from .image import ImageAsset
+
+        asset, err = ImageAsset.create_owned(
+            self, OWNER_AVATAR, str(self.uid), avatarfile
         )
+        if err:
+            return err
+        previous_id = self.avatar_id
+        self.avatar_id = asset.id
+        if previous_id and previous_id != asset.id:
+            previous = ImageAsset.get(previous_id)
+            if previous is not None:
+                delete_asset(previous, commit=False)
+        return None
+
+    def avatar_url(self, anchor=None, **kwargs):
+        if self.avatar_asset is not None:
+            return self.avatar_asset.url
+        return "/favicon-inverted.svg"
 
     def to_dict(self):
         return {
@@ -322,6 +347,13 @@ class User(db.Model):
         }
 
     def unregister(self):
+        from services.image_bind import OWNER_AVATAR, OWNER_USER, delete_for_owner
+
+        uid = str(self.uid)
+        self.avatar_id = None
+        db.session.flush()
+        delete_for_owner(OWNER_AVATAR, uid, commit=False)
+        delete_for_owner(OWNER_USER, uid, commit=False)
         db.session.delete(self)
         db.session.commit()
 
@@ -354,11 +386,12 @@ class User(db.Model):
             gender=gender_value,
             password=generate_password_hash(password),
         )
-        if avatarfile is not None and getattr(avatarfile, "filename", None):
-            avatardata = avatarfile.read()
-            if avatardata:
-                user.avatar = avatardata
-                user.avmimetype = mimetypes.guess_type(avatarfile.filename)[0]
         db.session.add(user)
+        db.session.flush()
+        if avatarfile is not None and getattr(avatarfile, "filename", None):
+            err = user.set_avatar_file(avatarfile)
+            if err:
+                db.session.rollback()
+                return False, err
         db.session.commit()
         return True, user

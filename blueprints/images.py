@@ -54,6 +54,13 @@ def _owner_post(owner_type: str, owner_id: str):
         from models import Comment
 
         return Comment.get(owner_id)
+    if owner_type in ("user", "avatar"):
+        from models import User
+
+        try:
+            return User.get_by(int(owner_id))
+        except (TypeError, ValueError):
+            return None
     return None
 
 

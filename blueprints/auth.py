@@ -10,10 +10,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from models import User
 
-import datetime
-import hashlib
-
-from flask import Blueprint, request, jsonify, make_response
+from flask import Blueprint, redirect, request, jsonify
 from flask_jwt_extended import (
     get_jwt,
     jwt_required,
@@ -22,7 +19,8 @@ from flask_jwt_extended import (
 )
 
 from blueprints.users import home_payload
-from models import db, User
+from models import User
+from services.image_bind import OWNER_USER, bind_content_images
 from utils import (
     create_tokens,
     blacklist_access_token,
@@ -156,6 +154,65 @@ def auth_me(user: User):
     return {"data": user.to_dict()}
 
 
+@auth_bp.put("/profile")
+@login_required
+def auth_edit_profile(user: User):
+    """更新当前用户资料。头像用 multipart 字段 avatar。"""
+    if request.form:
+        data = request.form
+    else:
+        data = request.get_json(silent=True) or {}
+
+    name = str(data.get("userName") or "").strip()
+    if not name:
+        return {"code": "INVALID_INPUT", "msg": "Empty user name."}, 400
+
+    gender = data.get("gender")
+    introduction = data.get("introduction")
+    if introduction is None:
+        introduction = user.introduction or ""
+    else:
+        introduction = str(introduction)
+
+    password = str(data.get("password") or "")
+    confirmation = str(
+        data.get("passwordConfirmation") or data.get("confirmPassword") or ""
+    )
+    current_password = str(data.get("currentPassword") or "")
+    if password or confirmation:
+        if not current_password:
+            return {"code": "INVALID_INPUT", "msg": "Current password is required."}, 400
+        if not user.verify_password(current_password):
+            return {"code": "INVALID_CREDENTIALS", "msg": "Incorrect password."}, 401
+        if password != confirmation:
+            return {"code": "INVALID_INPUT", "msg": "Password confirmation failed."}, 400
+
+    error = user.edit_profile(
+        name,
+        password,
+        confirmation,
+        request.files.get("avatar"),
+        gender,
+        introduction,
+    )
+    if error == "User name has been used.":
+        return {"code": "UPDATE_FAILED", "msg": error}, 400
+    if error:
+        return {"code": "INVALID_INPUT", "msg": error}, 400
+
+    draft_session_id = data.get("draftSessionId") or data.get("draft_session_id")
+    ok, bind_err = bind_content_images(
+        owner_type=OWNER_USER,
+        owner_id=str(user.uid),
+        markdown=user.introduction or "",
+        draft_session_id=draft_session_id,
+        user=user,
+    )
+    if not ok:
+        return {"code": "IMAGE_BIND_FAILED", "msg": str(bind_err)}, 400
+    return {"data": {"user": user.to_dict()}}
+
+
 @auth_bp.get("/home")
 @login_required
 def auth_home(user: User):
@@ -165,33 +222,8 @@ def auth_home(user: User):
 
 @auth_bp.get("/avatar/<int:uid>")
 def avatar(uid: int):
+    """兼容旧链接：重定向到 image_storage 中的头像资产。"""
     user = User.get_by(uid)
-    if not user or not user.avatar:
+    if user is None or user.avatar_asset is None:
         return "", 404
-    if not user.avlastmodified:
-        user.avlastmodified = datetime.datetime.min
-        db.session.commit()
-
-    etag = hashlib.md5(user.avatar).hexdigest()
-    if_none_match = request.headers.get("If-None-Match")
-    if_modified_since = request.headers.get("If-Modified-Since")
-    if if_none_match and if_none_match == etag:
-        return "", 304
-    if if_modified_since:
-        try:
-            client_time = datetime.datetime.strptime(
-                if_modified_since, "%a, %d %b %Y %H:%M:%S GMT"
-            )
-            if client_time >= user.avlastmodified.replace(microsecond=0):
-                return "", 304
-        except ValueError:
-            return "", 400
-
-    response = make_response(user.avatar)
-    response.headers["Content-Type"] = user.avmimetype or "image/jpeg"
-    response.headers["ETag"] = etag
-    response.headers["Last-Modified"] = user.avlastmodified.strftime(
-        "%a, %d %b %Y %H:%M:%S GMT"
-    )
-    response.headers["Cache-Control"] = "public, max-age=600"
-    return response
+    return redirect(user.avatar_asset.url)
